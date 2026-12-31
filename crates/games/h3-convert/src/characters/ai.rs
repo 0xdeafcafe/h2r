@@ -1,7 +1,7 @@
 //! Campaign AI characters as Halo 2 `char` tags.
 //! See docs/games/h3/bipeds.md, "Campaign characters".
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h3_map::tag::{Struct, Value};
@@ -57,12 +57,13 @@ const CAPTAIN_MAJOR: &str = r"objects\characters\brute\ai\brute_captain_major";
 const CAPTAIN_ULTRA: &str = r"objects\characters\brute\ai\brute_captain_ultra";
 const NO_GRENADE: &str = r"objects\characters\brute\ai\brute_captain_major_no_grenade";
 
-type Role = (&'static str, Option<&'static str>, Option<&'static str>);
+/// A character, its parent and the one it is promoted to.
+type Role<'a> = (&'a str, Option<&'a str>, Option<&'a str>);
 
 /// The opening's five palette keys, their ancestors and the promotion
 /// named by the Elite. The promotion points back to its parent, so this
 /// closure cannot be ordered as a tree. Check both directions on disc.
-const ROLES: &[Role] = &[
+const ROLES: &[Role<'static>] = &[
     (GENERIC, None, None),
     (MARINE, Some(GENERIC), None),
     (MARINE_FEMALE, Some(MARINE), None),
@@ -76,7 +77,7 @@ const ROLES: &[Role] = &[
 /// Character palette 3, 4 and 11 and the transitive parent and promotion
 /// edges from those three roots. The captain and ordinary Brute promotion
 /// chains are distinct even though both use the same unit.
-const JUNGLE_ROLES: &[Role] = &[
+const JUNGLE_ROLES: &[Role<'static>] = &[
     (GENERIC, None, None),
     (GRUNT, Some(GENERIC), Some(GRUNT_MAJOR)),
     (GRUNT_MAJOR, Some(GRUNT), Some(GRUNT_ULTRA)),
@@ -93,7 +94,7 @@ const JUNGLE_ROLES: &[Role] = &[
 
 /// Workertown squads 0, 53 and 54. The two combat forms inherit their
 /// actor type and vitality from an abstract parent with no unit of its own.
-const WORKERTOWN_ROLES: &[Role] = &[
+const WORKERTOWN_ROLES: &[Role<'static>] = &[
     (GENERIC, None, None),
     (MARINE, Some(GENERIC), None),
     (ELITE, Some(GENERIC), Some(MAJOR)),
@@ -104,7 +105,7 @@ const WORKERTOWN_ROLES: &[Role] = &[
     (FLOOD_BRUTE, Some(FLOOD_BASE), None),
 ];
 
-const CONTROL_ROOM_ROLES: &[Role] = &[
+const CONTROL_ROOM_ROLES: &[Role<'static>] = &[
     (GENERIC, None, None),
     (MARINE, Some(GENERIC), None),
     (JOHNSON, Some(MARINE), None),
@@ -116,7 +117,7 @@ const CONTROL_ROOM_ROLES: &[Role] = &[
     (DERVISH, Some(ELITE), None),
 ];
 
-const SUMMIT_ROLES: &[Role] = &[
+const SUMMIT_ROLES: &[Role<'static>] = &[
     (GENERIC, None, None),
     (FLOOD_BASE, Some(GENERIC), None),
     (FLOOD_HUMAN, Some(FLOOD_BASE), None),
@@ -127,14 +128,14 @@ const SUMMIT_ROLES: &[Role] = &[
     (STALKER, Some(PURE_BASE), None),
 ];
 
-const WORKERTOWN_MARINES: &[Role] = &[
+const WORKERTOWN_MARINES: &[Role<'static>] = &[
     (GENERIC, None, None),
     (MARINE, Some(GENERIC), None),
     (MARINE_SGT, Some(MARINE), None),
     (MARINE_FEMALE, Some(MARINE), None),
 ];
 
-const WORKERTOWN_SWARM: &[Role] = &[(GENERIC, None, None), (INFECTION, Some(GENERIC), None)];
+const WORKERTOWN_SWARM: &[Role<'static>] = &[(GENERIC, None, None), (INFECTION, Some(GENERIC), None)];
 
 /// The complete character closure, ready for the store. This does not
 /// create actors or select any squad placement.
@@ -321,7 +322,7 @@ fn convert<R: Read + Seek>(
     units: &BTreeSet<TagKey>,
     src: &Struct,
     mut root: Record,
-    (path, parent, major): Role,
+    (path, parent, major): Role<'_>,
     lost: &mut Vec<String>,
 ) -> Result<Record> {
     let def = Defs::builtin().group(CHAR).expect("H2 char");
@@ -361,6 +362,8 @@ fn convert<R: Read + Seek>(
             let actor = map.read_typed(id)?;
             reference(map, &actor.root, "style", "styl")?.ok_or_else(|| invalid("no Johnson style"))?.1
         }
+        // It has its parent's, as every property it leaves out.
+        None if parent.is_some() => "",
         None => return Err(invalid("no source style")),
     };
     let Some(Val::Ref {
@@ -373,7 +376,7 @@ fn convert<R: Read + Seek>(
     if h2_style.group != FourCC(*b"styl") {
         return Err(invalid(format!("invalid template style {h2_style}")));
     }
-    if h2_style.path != style {
+    if !style.is_empty() && h2_style.path != style {
         lost.push(format!("H3 style {style} uses the H2 template's {h2_style}"));
     }
     set(&mut root, "flags", Val::Int(int(src, "flags")?))?;
@@ -610,7 +613,7 @@ fn export<R: Read + Seek>(
     units: &BTreeSet<TagKey>,
     templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
     stem: &str,
-    roles: &[Role],
+    roles: &[Role<'_>],
 ) -> Result<Characters> {
     if map.header().name != stem || prefix.is_empty() {
         return Err(invalid(format!("campaign characters require {stem} and a destination prefix")));
@@ -620,52 +623,181 @@ fn export<R: Read + Seek>(
         losses: Vec::new(),
     };
     for &role in roles {
-        let path = role.0;
-        // H2 has a single captain rank and stops ordinary Brutes at major.
-        // Only the H2 behaviour template is shared. Keep the source graph,
-        // variant index and inherited properties under each original key.
-        let base = match path {
-            FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
-            JOHNSON_BOSS => JOHNSON,
-            MONITOR_COMBAT => MONITOR,
-            MARINE_PILOT => MARINE,
-            BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
-            CHIEFTAIN | CHIEF_WEAPON => CAPTAIN,
-            BRUTE_STALKER | PHANTOM_PILOT => BRUTE,
-            DRONE_MAJOR => DRONE,
-            CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
-            _ => path,
-        };
-        let k = TagKey::new(CHAR, base);
-        let target = key(prefix, CHAR, path);
-        let id = map
-            .find_tag(path, FourCc::new("char").unwrap())
-            .ok_or_else(|| invalid(format!("{stem} has no {path}.char")))?;
-        let source = map.read_typed(id).map_err(|e| invalid(format!("{target}: {e}")))?;
-        let def = Defs::builtin().group(CHAR).expect("H2 char");
-        let tag = templates(&k).map_err(|e| invalid(format!("{k}: {e}")))?;
-        let mut lost = Vec::new();
-        if base != path {
-            lost.push(format!("H3 character {path} uses the H2 behaviour template {k}"));
-        }
-        if matches!(path, NO_GRENADE | CAMP_CAPTAIN) {
-            lost.push("The H3 captain's grenade restriction is absent from the H2 combat template".into());
-        }
-        let root = convert(
-            map,
-            prefix,
-            units,
-            &source.root,
-            template(&k, &tag, def)?,
-            role,
-            &mut lost,
-        )
-        .map_err(|e| invalid(format!("{target}: {e}")))?;
-        output.tags.push(
-            defs::encode_as(def, target.clone(), &root, Region::Metadata, TagFormat::Halo3)
-                .map_err(|e| invalid(format!("{target}: {e}")))?,
-        );
-        output.losses.extend(lost.into_iter().map(|why| (target.clone(), why)));
+        let (tag, lost) = character(map, prefix, units, templates, role, base(role.0))?;
+        output.losses.extend(lost.into_iter().map(|why| (tag.key.clone(), why)));
+        output.tags.push(tag);
     }
     Ok(output)
+}
+
+/// The Halo 2 character whose behaviour a Halo 3 one takes.
+fn base(path: &str) -> &str {
+    // H2 has a single captain rank and stops ordinary Brutes at major.
+    // Only the H2 behaviour template is shared. Keep the source graph,
+    // variant index and inherited properties under each original key.
+    match path {
+        FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
+        JOHNSON_BOSS => JOHNSON,
+        MONITOR_COMBAT => MONITOR,
+        MARINE_PILOT => MARINE,
+        BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
+        CHIEFTAIN | CHIEF_WEAPON => CAPTAIN,
+        BRUTE_STALKER | PHANTOM_PILOT => BRUTE,
+        DRONE_MAJOR => DRONE,
+        CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
+        _ => path,
+    }
+}
+
+/// One character over the behaviour of Halo 2's `base`, with what it lost.
+fn character<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+    role: Role<'_>,
+    base: &str,
+) -> Result<(LooseTag, Vec<String>)> {
+    let path = role.0;
+    let k = TagKey::new(CHAR, base);
+    let target = key(prefix, CHAR, path);
+    let id = map
+        .find_tag(path, FourCc::new("char").unwrap())
+        .ok_or_else(|| invalid(format!("{} has no {path}.char", map.header().name)))?;
+    let source = map.read_typed(id).map_err(|e| invalid(format!("{target}: {e}")))?;
+    let def = Defs::builtin().group(CHAR).expect("H2 char");
+    let tag = templates(&k).map_err(|e| invalid(format!("{k}: {e}")))?;
+    let mut lost = Vec::new();
+    if base != path {
+        lost.push(format!("H3 character {path} uses the H2 behaviour template {k}"));
+    }
+    if matches!(path, NO_GRENADE | CAMP_CAPTAIN) {
+        lost.push("The H3 captain's grenade restriction is absent from the H2 combat template".into());
+    }
+    let root = convert(map, prefix, units, &source.root, template(&k, &tag, def)?, role, &mut lost)
+        .map_err(|e| invalid(format!("{target}: {e}")))?;
+    let tag = defs::encode_as(def, target.clone(), &root, Region::Metadata, TagFormat::Halo3)
+        .map_err(|e| invalid(format!("{target}: {e}")))?;
+    Ok((tag, lost))
+}
+
+/// A character's parent and promotion, by path.
+type Links = (Option<String>, Option<String>);
+
+fn links<R: Read + Seek>(map: &mut H3Map<R>, path: &str) -> Result<Links> {
+    let id = map
+        .find_tag(path, FourCc::new("char").unwrap())
+        .ok_or_else(|| invalid(format!("no {path}.char")))?;
+    let source = map.read_typed(id)?;
+    let named = |field: &str| -> Result<Option<String>> {
+        Ok(reference(map, &source.root, field, "char")?.map(|(_, path)| path.to_owned()))
+    };
+    Ok((named("parent")?, named("major")?))
+}
+
+/// The characters a mission's palette names.
+fn in_palette<R: Read + Seek>(map: &mut H3Map<R>) -> Result<Vec<String>> {
+    let id = map.singleton(FourCc::new("scnr").unwrap())?;
+    let scenario = map.read_typed(id)?;
+    let mut paths = Vec::new();
+    for row in block(&scenario.root, "character_palette")? {
+        if let Some((_, path)) = reference(map, row, "character", "char")? {
+            paths.push(path.to_owned());
+        }
+    }
+    Ok(paths)
+}
+
+/// The units of the palette's characters, their parents and promotions: what
+/// has to be converted before [`palette`] can write them.
+pub fn palette_units<R: Read + Seek>(map: &mut H3Map<R>) -> Result<BTreeSet<String>> {
+    let mut units = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut next = in_palette(map)?;
+    while let Some(path) = next.pop() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let (parent, major) = links(map, &path)?;
+        next.extend(parent.into_iter().chain(major));
+        let id = map.find_tag(&path, FourCc::new("char").unwrap()).ok_or_else(|| invalid(format!("no {path}.char")))?;
+        let source = map.read_typed(id)?;
+        if let Some((_, unit)) = reference(map, &source.root, "unit", "bipd")? {
+            units.insert(unit.to_owned());
+        }
+    }
+    Ok(units)
+}
+
+/// Every character of a mission's palette that can be written, with its
+/// parents and its promotions: one whose graph has a character without its
+/// unit is left out whole, and named. A character Halo 2 has no behaviour
+/// for takes its nearest parent's.
+pub fn palette<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut graph = BTreeMap::<String, Links>::new();
+    let mut made = BTreeMap::<String, std::result::Result<(LooseTag, Vec<String>), String>>::new();
+    let mut taken = BTreeSet::new();
+    let mut output = Characters { tags: Vec::new(), losses: Vec::new() };
+    for root in in_palette(map)? {
+        let mut own = BTreeSet::new();
+        let mut next = vec![root.clone()];
+        while let Some(path) = next.pop() {
+            if !own.insert(path.clone()) {
+                continue;
+            }
+            if !graph.contains_key(&path) {
+                let found = links(map, &path)?;
+                graph.insert(path.clone(), found);
+            }
+            let (parent, major) = &graph[&path];
+            next.extend(parent.iter().chain(major).cloned());
+        }
+        for path in &own {
+            if made.contains_key(path) {
+                continue;
+            }
+            let (parent, major) = &graph[path];
+            let role = (path.as_str(), parent.as_deref(), major.as_deref());
+            let over = behaviour(&graph, path, templates);
+            let one = over.and_then(|over| {
+                character(map, prefix, units, templates, role, &over).map_err(|e| e.to_string())
+            });
+            made.insert(path.clone(), one);
+        }
+        if let Some(why) = own.iter().find_map(|path| made[path].as_ref().err()) {
+            output.losses.push((key(prefix, CHAR, &root), format!("not converted: {why}")));
+            continue;
+        }
+        for path in own {
+            let Ok((tag, lost)) = &made[&path] else { continue };
+            if taken.insert(path) {
+                output.losses.extend(lost.iter().map(|why| (tag.key.clone(), why.clone())));
+                output.tags.push(tag.clone());
+            }
+        }
+    }
+    Ok(output)
+}
+
+/// The nearest of a character and its parents that Halo 2 has.
+fn behaviour(
+    graph: &BTreeMap<String, Links>,
+    path: &str,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> std::result::Result<String, String> {
+    let mut at = Some(path);
+    for _ in 0..=graph.len() {
+        let Some(path) = at else { break };
+        let over = base(path);
+        if templates(&TagKey::new(CHAR, over)).is_ok() {
+            return Ok(over.to_owned());
+        }
+        at = graph.get(path).and_then(|(parent, _)| parent.as_deref());
+    }
+    Err(format!("Halo 2 has no character like {path}"))
 }

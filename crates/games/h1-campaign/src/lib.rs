@@ -34,6 +34,7 @@ pub mod scenario;
 mod squad_roster;
 pub mod structure;
 mod store;
+pub use store::exported_scripts;
 
 use std::collections::HashMap;
 

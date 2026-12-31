@@ -1,0 +1,27 @@
+[package]
+name = "h3-mission"
+description = "Halo 3 campaign missions translated whole: their scripts, squads, zones and points written for Halo 2 (docs/games/h3/missions.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+h3-map = { path = "../h3-map" }
+h3-convert = { path = "../h3-convert" }
+# A converted tag's references by key (`Refs`).
+h1-store = { path = "../h1-store" }
+# The script compiler and Halo 2's builtin table.
+hs.workspace = true
+map.workspace = true
+tags.workspace = true
+thiserror.workspace = true
+# Halo 2's executable, where the builtin table is.
+xbe.workspace = true
+
+[dev-dependencies]
+hs = { workspace = true, features = ["fixture"] }
+# The Halo 2 maps whose scripts name the builtins, for the disc test.
+xiso.workspace = true
+
+[lints]
+workspace = true

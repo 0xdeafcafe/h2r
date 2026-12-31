@@ -6777,6 +6777,7 @@ dependencies = [
  "h3-convert",
  "h3-game",
  "h3-map",
+ "h3-mission",
  "h3-tags",
  "hostfs",
  "import-check",
@@ -6805,6 +6806,21 @@ dependencies = [
  "level-sources",
  "thiserror 2.0.21",
  "xenos-ucode",
+ "xiso",
+]
+
+[[package]]
+name = "h3-mission"
+version = "0.1.0"
+dependencies = [
+ "h1-store",
+ "h3-convert",
+ "h3-map",
+ "hs",
+ "map",
+ "tags",
+ "thiserror 2.0.21",
+ "xbe",
  "xiso",
 ]
 

@@ -447,6 +447,16 @@ pub fn placed_actors<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Vec<Chara
     PLACED_ACTORS.into_iter().filter(|a| bodies.contains(a.biped())).collect()
 }
 
+/// The units among `bodies` (their tag paths) that an actor of any mission
+/// is converted over, each once.
+pub fn cast_actors<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Vec<Character<'static>> {
+    let mut bodies: std::collections::BTreeSet<String> = bodies.into_iter().map(str::to_ascii_lowercase).collect();
+    let all = CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS).chain([JACKAL_ACTOR, HUNTER_ACTOR]).chain(TOWER_ACTORS)
+        .chain(WORKERTOWN_ACTORS).chain(FLOODGATE_ACTORS).chain(SUMMIT_ACTORS).chain(CONTROL_ROOM_ACTORS)
+        .chain(PLACED_ACTORS);
+    all.filter(|a| bodies.remove(a.biped())).collect()
+}
+
 /// Additional Workertown Marine biped for the second encounter. The
 /// sergeant uses the same biped as the initial Marines.
 pub const WORKERTOWN_REINFORCEMENTS: [Character<'static>; 1] = [FEMALE_MARINE_ACTOR];
