@@ -21,7 +21,7 @@ use crate::content::{Hashes, Listed, Much, Parcel, has, listed, send_told, size_
 use crate::driver::Driver;
 use crate::kept::{Memory, Put, now};
 use crate::order::{self, Turn};
-use crate::remedy::trouble;
+use crate::remedy::{self, trouble};
 use crate::route::{self, Pace, Route, Routes};
 use crate::talk::Way;
 use crate::tools::{Fail, Stop, Tools};
@@ -1659,6 +1659,10 @@ fn unreached(device: &Device, fail: &Fail) -> Trouble {
         (_, Kind::Quest) => (
             format!("{name} can't be reached"),
             "Put it on, and see that it is on its cable or on the same network as this computer. ick tries again by itself".into(),
+        ),
+        (Fail::Said(said), _) if said.to_lowercase().contains(remedy::ASLEEP) => (
+            format!("{name} is asleep"),
+            "Wake it with its remote or its button. ick tries again by itself, and at once on Look again".into(),
         ),
         _ => (
             format!("{name} can't be reached"),

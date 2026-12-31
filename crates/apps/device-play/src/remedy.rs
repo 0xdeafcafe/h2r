@@ -52,6 +52,10 @@ fn usb(kind: Kind) -> Mend {
     Mend::SetUp(kind, Need::UsbDebugging)
 }
 
+/// What Apple's tool says of a device that sleeps, when it is asked to open an
+/// app there.
+pub(crate) const ASLEEP: &str = "system is asleep";
+
 /// The first that fits is the one that is said, so the exact come before the
 /// general.
 const KNOWN: &[Known] = &[
@@ -117,6 +121,13 @@ const KNOWN: &[Known] = &[
         what: "Developer Mode is off on {}",
         todo: "On it, open Settings, Privacy & Security, Developer Mode, and turn it on",
         mend: Some(developer),
+    },
+    Known {
+        on: On::Apple,
+        said: &[ASLEEP],
+        what: "{} is asleep",
+        todo: "Wake it with its remote or its button, then try again",
+        mend: Some(again),
     },
     Known {
         on: On::Apple,
@@ -294,6 +305,13 @@ mod tests {
     #[test]
     fn what_a_tool_says_becomes_what_to_do() {
         for (kind, stage, words, what, mend) in [
+            (
+                Kind::AppleTv,
+                Stage::Start,
+                "ERROR: The application failed to launch. (System is asleep - foreground app launch forbidden)",
+                "Living Room is asleep",
+                Some(Mend::Again),
+            ),
             (
                 Kind::AppleTv,
                 Stage::Install,
