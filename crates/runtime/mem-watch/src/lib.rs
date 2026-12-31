@@ -19,7 +19,7 @@ pub use heap::{Scope, TaggedAllocator, scope};
 pub use limits::parse_size;
 #[cfg(target_os = "macos")]
 pub use sample::process_rusage;
-pub use sample::{footprint, physical_ram, pressure};
+pub use sample::{footprint, left, physical_ram, pressure};
 
 use limits::{History, Limits, SAMPLES, Trigger};
 use serde::{Deserialize, Serialize};
@@ -34,12 +34,17 @@ use std::time::{Duration, UNIX_EPOCH};
 use timeline::host_clock::Instant;
 
 pub const MEMORY_LIMIT_EXIT: i32 = 86;
-const PERIOD: Duration = Duration::from_secs(2);
+/// Where the system ends an app that takes too much, a map load is watched
+/// from close by.
+const PERIOD: Duration = Duration::from_millis(if ENDED_BY_SYSTEM { 200 } else { 2000 });
+const ENDED_BY_SYSTEM: bool = cfg!(all(target_vendor = "apple", not(target_os = "macos")));
+/// A change this large is a line in the log there.
+const SAID_EACH: u64 = 64 << 20;
 /// One flight-recorder row per period.
 const RECORD_PERIOD: Duration = Duration::from_secs(10);
 /// How often the watchdog hands malloc's free pages back to the system
 /// ([`relieve`]).
-const RELIEF_PERIOD: Duration = Duration::from_secs(10);
+const RELIEF_PERIOD: Duration = Duration::from_secs(if ENDED_BY_SYSTEM { 2 } else { 10 });
 type Probes = BTreeMap<&'static str, Box<dyn Fn() -> u64 + Send + Sync>>;
 type GameContext = Box<dyn Fn() -> (Option<String>, Option<u64>) + Send + Sync>;
 static PROBES: LazyLock<Mutex<Probes>> = LazyLock::new(Mutex::default);
@@ -265,7 +270,7 @@ pub fn active_report_dir() -> io::Result<PathBuf> {
 /// bytes, parse trees) that macOS's malloc keeps as dirty pages, so the
 /// footprint stays at the load's high-water mark until they go back
 /// (docs/apps/app/notes/play-memory-cpu.md, 2026-12-08).
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 pub fn relieve() -> usize {
     unsafe extern "C" {
         fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
@@ -274,7 +279,7 @@ pub fn relieve() -> usize {
     unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(target_vendor = "apple"))]
 pub fn relieve() -> usize {
     0
 }
@@ -283,6 +288,7 @@ fn monitor(watch: &'static Watch) {
     let pid = std::process::id();
     let mut failed = false;
     let mut relieved = Instant::now();
+    let mut said = 0;
     loop {
         if relieved.elapsed() >= RELIEF_PERIOD {
             relieve();
@@ -293,6 +299,10 @@ fn monitor(watch: &'static Watch) {
             eprintln!("memory watchdog: cannot read footprint for pid {pid}");
         }
         failed = sample.is_none();
+        if let Some((now, left)) = sample.zip(left()).filter(|(now, _)| now.abs_diff(said) >= SAID_EACH) {
+            eprintln!("memory: {} MB used, {} MB left", now >> 20, left >> 20);
+            said = now;
+        }
         let trigger = watch.history.lock().unwrap().poll(watch.limits,
             || watch.elapsed_ms(), || sample);
         if let Some(trigger) = trigger {

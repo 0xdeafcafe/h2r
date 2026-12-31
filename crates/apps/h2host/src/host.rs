@@ -282,6 +282,8 @@ unsafe fn start_arranged(
         // computer gets here with nothing to set.
         unsafe { std::env::set_var(k, v) };
     }
+    // The environment is as it stays, so a thread may read it from here on.
+    mem_watch::start(&layout.data, None);
     let xbe = check_bundle(&layout)?;
     let module = std::fs::read_to_string(&layout.stamp).unwrap_or_default();
     let (store, problems) = boot::setting_defs::load(&layout.data, &link::flags());

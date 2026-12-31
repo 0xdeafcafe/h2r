@@ -164,6 +164,16 @@ it. What is typed goes into the game's field through the same path as the
 Mac's typing (docs/platform/input/host-keyboard.md); Done submits, Back on the game's own
 keyboard still cancels.
 
+## Memory
+
+tvOS ends an app that takes more than about 2 GB, with signal 9 and no crash
+report. `h2host` starts the same watcher the desktop has
+(`crates/runtime/mem-watch`). On a TV and a phone it looks five times a second
+and writes a line for each 64 MB: `memory: 1412 MB used, 636 MB left`. The
+second number is the system's own (`os_proc_available_memory`). Every two
+seconds it hands back what a map load freed. The Devices page shows the same
+numbers.
+
 ## Known gaps
 
 - Run on an Apple TV 4K (3rd generation, A15): it boots to the menu with the

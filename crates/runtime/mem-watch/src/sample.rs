@@ -19,7 +19,7 @@ pub fn footprint(pid: u32) -> Option<u64> {
     process_rusage(pid).map(|info| info.ri_phys_footprint)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn footprint(pid: u32) -> Option<u64> {
     // RSS is available from statm without walking the process's page tables.
     use std::sync::OnceLock;
@@ -68,9 +68,61 @@ pub fn footprint(pid: u32) -> Option<u64> {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+/// Of this process alone: a phone or a TV tells of no other.
+#[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+pub fn footprint(pid: u32) -> Option<u64> {
+    (pid == std::process::id()).then(own_footprint).flatten()
+}
+
+/// This process's footprint as the kernel counts it against the limit:
+/// `task_info`'s `TASK_VM_INFO`, revision 1.
+#[cfg(target_vendor = "apple")]
+#[cfg_attr(target_os = "macos", allow(dead_code, reason = "held to the other way of asking by a test"))]
+fn own_footprint() -> Option<u64> {
+    const TASK_VM_INFO: u32 = 22;
+    /// The revision's length in 32-bit words, and where the footprint is.
+    const WORDS: u32 = 38;
+    const FOOTPRINT: usize = 18;
+    unsafe extern "C" {
+        static mach_task_self_: u32;
+        fn task_info(task: u32, flavour: u32, out: *mut i32, words: *mut u32) -> i32;
+    }
+    let mut info = [0u64; WORDS as usize / 2];
+    let mut words = WORDS;
+    // SAFETY: `info` has room for the words asked for, and the kernel writes
+    // no more than those.
+    let failed = unsafe { task_info(mach_task_self_, TASK_VM_INFO, info.as_mut_ptr().cast(), &raw mut words) };
+    (failed == 0 && words == WORDS).then_some(info[FOOTPRINT])
+}
+
+/// How much more this app may take before the system ends it, where there is
+/// such a limit.
+#[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+pub fn left() -> Option<u64> {
+    unsafe extern "C" {
+        fn os_proc_available_memory() -> usize;
+    }
+    // SAFETY: it takes nothing and returns a count.
+    Some(unsafe { os_proc_available_memory() } as u64)
+}
+
+#[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
+pub fn left() -> Option<u64> {
+    None
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows)))]
 pub fn footprint(_: u32) -> Option<u64> {
     None
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod own {
+    #[test]
+    fn both_ways_of_asking_for_the_footprint_agree() {
+        let (own, other) = (super::own_footprint().unwrap(), super::footprint(std::process::id()).unwrap());
+        assert!(own.abs_diff(other) < 32 << 20, "{own} and {other}");
+    }
 }
 
 #[cfg(target_os = "macos")]

@@ -6681,6 +6681,7 @@ dependencies = [
  "level-store",
  "live-hle",
  "live-proto",
+ "mem-watch",
  "settings",
  "timeline",
  "vfs",

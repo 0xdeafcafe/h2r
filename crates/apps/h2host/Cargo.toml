@@ -26,6 +26,8 @@ vfs.workspace = true
 workspace = { path = "../../tools/workspace" }
 xiso.workspace = true
 kernel.workspace = true
+# What the game takes, and what a TV or a phone still lets it take.
+mem-watch.workspace = true
 level-store.workspace = true
 settings = { path = "../../formats/settings" }
 # The host clock the touch log is stamped with (input::touch).
