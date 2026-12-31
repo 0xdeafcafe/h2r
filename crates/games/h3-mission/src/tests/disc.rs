@@ -90,8 +90,10 @@ fn every_mission_translates_and_compiles() {
         let (mut root, slots) = level(&mission);
         let mut refs = Refs::new();
         let written = everything(&set.main);
+        let lines = crate::lines::Lines::read(&mut set.main, &mission, &written).unwrap();
+        assert!(lines.all.iter().any(|l| !l.takes.is_empty()) && lines.all.iter().all(|l| !l.name.is_empty()), "{stem}");
         let (report, scripts) =
-            crate::translate(&mut root, &mut refs, &set.main, &mission, &slots, &written, &halo2)
+            crate::translate(&mut root, &mut refs, &set.main, &mission, &slots, &written, &halo2, lines)
                 .unwrap_or_else(|e| panic!("{stem}: {e}"));
         scripts.validate(&halo2.catalog).unwrap_or_else(|e| panic!("{stem}: {e}"));
         println!("{stem}: {}", report.summary());
@@ -99,6 +101,7 @@ fn every_mission_translates_and_compiles() {
             println!("    {line}");
         }
         assert!(report.squads > 0 && report.counts.passed > 0, "{stem}");
+        assert!(report.lines > 0 && report.speech > 60.0 && report.dialogue.is_some(), "{stem}");
         let empty = report.losses.iter().filter(|l| l.contains("is left empty") || l.contains("no cast")).count();
         assert_eq!(empty, 0, "{stem}: the compiler refused some of the scripts");
         translated += 1;

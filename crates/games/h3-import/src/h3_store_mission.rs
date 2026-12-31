@@ -8,6 +8,7 @@
 use super::*;
 use h3_mission::ground::{Member, Slot};
 use h3_mission::halo2::Halo2;
+use h3_mission::lines::Lines;
 
 /// Where the player's Halo 2 program is in the data folder.
 const PROGRAM: [&str; 2] = ["disc", "default.xbe"];
@@ -62,7 +63,7 @@ pub(super) fn units<R: Read + Seek>(
 }
 
 /// Writes the mission into `scenario`: its characters, then the whole of
-/// its scripts, squads and places.
+/// its scripts, squads, places and lines.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write<R: Read + Seek>(
     store: &mut Store,
@@ -80,8 +81,28 @@ pub(super) fn write<R: Read + Seek>(
     graphs(store, source, set, inputs, campaign, out, variants, step);
     let mut written: BTreeSet<TagKey> = out.written.keys().chain(inputs.sounds).cloned().collect();
     written.extend(text(store, set, campaign));
-    h3_mission::write(scenario, &set.main, &campaign.mission, &slots(campaign), &written, halo2)
-        .map_err(|e| e.to_string())
+    let lines = Lines::read(&mut set.main, &campaign.mission, &written).unwrap_or_else(|why| {
+        out.losses.push((scenario.key.clone(), format!("no line is said: the mission's dialogue did not read: {why}")));
+        Lines::default()
+    });
+    let before = scenario.clone();
+    let report = h3_mission::write(scenario, &set.main, &campaign.mission, &slots(campaign), &written, halo2, lines)
+        .map_err(|e| e.to_string())?;
+    let Some(dialogue) = &report.dialogue else { return Ok(report) };
+    let key = &dialogue.tag.key;
+    match store.put_built(source, CONVERTER, dialogue) {
+        Ok(put) => {
+            step.objects.add(&put);
+            note_variant(variants, key, &put);
+            out.written.insert(key.clone(), tags::repo::format::encode(&dialogue.tag));
+            Ok(report)
+        }
+        // The scenario would name a tag that is not there.
+        Err(why) => {
+            *scenario = before;
+            Err(format!("{key} is not stored: {why}"))
+        }
+    }
 }
 
 /// Converts the animation graphs the mission's scripts play that no object of
@@ -132,13 +153,17 @@ fn graph<R: Read + Seek>(set: &mut MapSet<R>, sounds: &BTreeSet<TagKey>, path: &
     Ok((graph.to_store().map_err(|e| e.to_string())?, lost))
 }
 
-/// The mission's chapter titles, which the strings step wrote.
-fn text<R: Read + Seek>(store: &mut Store, set: &MapSet<R>, campaign: &Campaign) -> Option<TagKey> {
-    let titles = campaign.mission.scenario.root.tag_ref("chapter_title_strings")?;
-    let path = set.main.tag_name(titles.datum)?;
-    let key = h3_convert::structure::key(Game::Halo3.prefix(), FourCC(*b"unic"), path);
-    TagSource::read(store.repo(), &key).ok().flatten()?;
-    Some(key)
+/// The mission's chapter titles and the words of its lines, which the strings
+/// step wrote.
+fn text<R: Read + Seek>(store: &mut Store, set: &MapSet<R>, campaign: &Campaign) -> Vec<TagKey> {
+    let lists = ["chapter_title_strings", "subtitle_strings"].into_iter().filter_map(|field| {
+        let list = campaign.mission.scenario.root.tag_ref(field)?;
+        let path = set.main.tag_name(list.datum)?;
+        let key = h3_convert::structure::key(Game::Halo3.prefix(), FourCC(*b"unic"), path);
+        TagSource::read(store.repo(), &key).ok().flatten()?;
+        Some(key)
+    });
+    lists.collect()
 }
 
 /// The scenario's structures in order. An opening of one structure is the

@@ -2,7 +2,7 @@
 
 use super::*;
 
-const STEERING: &[(&str, &str, &[&str])] = &[
+pub(super) const STEERING: &[(&str, &str, &[&str])] = &[
     ("cs_queue_command_script", "void", &["ai", "ai_command_script"]),
     ("cs_command_script_queued", "boolean", &["ai", "ai_command_script"]),
     ("ai_actors", "object_list", &["ai"]),

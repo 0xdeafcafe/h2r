@@ -1,6 +1,6 @@
 # Halo 3 missions, translated whole
 
-Status: Partly built. Scripts, squads, zones, points, AI objectives and vignettes are translated. Dialogue is a stub.
+Status: Partly built. Scripts, squads, zones, points, AI objectives, vignettes and lines are translated.
 Code: `crates/games/h3-mission`. The import calls it from `crates/games/h3-import/src/h3_store_mission.rs`.
 Tests: `crates/games/h3-mission/src/tests.rs`; `tests/disc.rs` beside it reads the discs.
 Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
@@ -136,14 +136,57 @@ Settings are followed through a script as it is written: one set in a branch cou
 
 All scenes together hold 12 actors. A mission whose scripts do not fit with the scenes in them is compiled without, and the losses say so.
 
+## Lines
+
+Both games keep a mission's lines in a dialogue tag the scenario names (`mdlg`): a line has takes, one for each voice that can say it, and a script plays the line by name. Each take is a sound the import converts with the rest ([sound.md](sound.md)). `lines.rs` plays the takes the scripts say, and writes a dialogue tag of those alone.
+
+```
+(vs_play_line X true "l")  ─▶  a take of "l", by X's voice  ─▶  (sleep (if X lives
+                                                                   (ai_play_line_on_object X's body "l")
+                                                                   0))
+```
+
+Halo 2's `ai_play_line` (`0x291ea0`) is silent for an actor whose voice has no take of the line, and a converted actor has no voice. Its `ai_play_line_on_object` (`0x292080`) plays the first take from any object, or to everyone from none, and answers the ticks it lasts. So each line is that call, and a take that is not its line's first is written as a line of its own (`name@take`).
+
+| Halo 3 | Here |
+|---|---|
+| `ai_play_line`, `ai_play_line_at_player` | from the actor's body. One who is dead, or was never cast, says nothing and takes no time. He does not turn to the player |
+| `ai_play_line_on_object` | from the object. On none, or on one the level does not have, everyone hears it |
+| An actor whose squad did not convert | everyone hears him |
+| `ai_play_line_on_point_set` | everyone hears it: Halo 2 has no line from several places |
+| `vs_play_line` | from the actor. The scene waits when it blocks, and he goes on with what he does |
+| `vs_running_atom`, `vs_running_atom_dialogue` | also whether his last line is still heard (`sound_impulse_language_time`) |
+| `cs_play_line` | from the actor. His command script waits for the end |
+| `cs_play_sound`, `vs_stop_sound` | the sound alone |
+| Which take | the one most starts of the speaker's squad have the voice for, by their characters' variants. Else the first |
+| A line in a variable | its first take, without its words |
+| The sound effect | by Halo 3's name. Halo 2 has `radio_default` and `radio_3d`; `cortana_mission`, `radio`, `mission` and `object` name nothing and the take is heard clean |
+| The words | `cinematic_subtitle`, for a take the mission's subtitle list has. It has the films' lines and a few others. The player's subtitle setting decides whether they show |
+
+A script waits for a line only where it does in Halo 3: most calls stand in a `sleep`.
+
+A take is mono Xbox ADPCM at 44,100 Hz, 24.8 KB a second, and is in the level once however often it is said. The import's losses give each mission's count and seconds.
+
+| Mission | Lines | Seconds | MiB |
+|---|---|---|---|
+| `010_jungle` | 120 | 235 | 5.9 |
+| `020_base` | 256 | 593 | 14.1 |
+| `030_outskirts` | 129 | 288 | 6.8 |
+| `040_voi` | 127 | 258 | 6.1 |
+| `050_floodvoi` | 62 | 167 | 6.3 |
+| `070_waste` | 242 | 549 | 13.0 |
+| `100_citadel` | 111 | 269 | 6.4 |
+| `110_hc` | 62 | 204 | 7.2 |
+| `120_halo` | 74 | 181 | 4.3 |
+
 ## What is not translated
 
 | Part | State |
 |---|---|
-| Dialogue | stubs that take no time |
 | Gestures (`vs_action`, `cs_action`), stowing and drawing a weapon, walking, a secondary trigger, activities | stubs: Halo 2's command scripts have none of them |
 | An animation played from a point | played where the actor stands |
-| Films | skipped |
+| Films | skipped, with the lines said in them |
+| Lines | the actor's lips do not move with them, and he does not turn to whom he speaks |
 | Equipment, postures, training text, scoring | left out, counted by name |
 
 ## Checking

@@ -152,6 +152,7 @@ impl<'a> Translator<'a> {
             let before = (self.asked.clone(), self.zones.clone(), self.goals.clone());
             self.counts = Counts::default();
             self.goals.again();
+            self.names.lines.again();
             self.vignettes.again();
             let definitions = self.pass();
             if before == (self.asked.clone(), self.zones.clone(), self.goals.clone()) {
@@ -499,6 +500,9 @@ impl<'a> Translator<'a> {
         if name.is_empty() || name == "none" {
             let none = if want == ty::STRING_ID { "" } else { "none" };
             return Value::of(Node::name(none), want);
+        }
+        if e.ty == "ai_line" && let Some(line) = self.names.lines.kept(name) {
+            return Value::of(Node::name(&line), ty::STRING_ID);
         }
         if is_object(want) || want == types::OBJECT_LIST {
             let (object, actors) = (has(types::OBJECT_NAME), has(types::AI));
