@@ -141,6 +141,9 @@ fn a_stop_ends_it() {
     let stop = AtomicBool::new(false);
     std::thread::scope(|s| {
         let asked = s.spawn(|| ask(&once, &stop));
+        while programs.started().is_empty() {
+            std::thread::sleep(LOOK);
+        }
         std::thread::sleep(3 * LOOK);
         stop.store(true, Ordering::Relaxed);
         assert_eq!(asked.join().unwrap(), Err(Over::Stopped));

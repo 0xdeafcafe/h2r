@@ -860,7 +860,14 @@ mod tests {
         let mut h = Headless::new([1280.0, 1300.0], 1.0).unwrap();
         app.open_page("settings").unwrap();
         frames(&mut h, app);
-        click(&mut h, app, "settings-server-add");
+        // What the page reads in the background moves the button as it
+        // arrives, on a slow machine between the aim and the press.
+        for _ in 0..5 {
+            click(&mut h, app, "settings-server-add");
+            if h.scene.find("##settings-server-line").is_ok() {
+                break;
+            }
+        }
         h.step(app, &Step::Type("notes".into())).unwrap();
         frames(&mut h, app);
         click(&mut h, app, "settings-server-line");

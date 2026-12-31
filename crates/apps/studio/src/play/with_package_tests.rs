@@ -3,6 +3,8 @@
 use super::*;
 use crate::app::play_package::tests::{STORM, has_tag, put_tag};
 use crate::app::{Action, package_doc};
+use crate::play::NO_WAVE_GROUND;
+use crate::play::mode;
 use crate::play::testing::Temp;
 use crate::play::testing::fake::{own_at_rest, until};
 use crate::play::tests::move_flag;
