@@ -305,8 +305,8 @@ mod tests {
         assert_eq!(offsets.len() * 4, SPARE);
         assert_eq!(PAINTED_BLOCK + PAINTED_ELEMENT, OFFSET);
         let after: Vec<usize> = LAYOUT.iter().map(|f| f.1).filter(|at| *at > PAINTED_BLOCK).collect();
-        assert_eq!(after, [OFFSET, OFFSET + 4]);
-        assert_eq!(OFFSET + 8, SIZE);
+        assert_eq!(after, [OFFSET, OFFSET + 4, OFFSET + 8], "the scroll and the ground shadow");
+        assert_eq!(OFFSET + 12, SIZE);
 
         let mut c = SkyClouds::default();
         for &(name, _) in LAYOUT {
