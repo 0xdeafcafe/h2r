@@ -51,16 +51,18 @@ impl Ground for Mesh<'_> {
     }
 
     fn on(&self, p: Vec3) -> Option<u32> {
-        self.0?.nav.poly_near(p).filter(|&i| self.inside(i))
+        self.0?.nav.poly_near(p)
     }
 
     fn near(&self, p: Vec3) -> Option<u32> {
-        self.0?.nav.nearest(p, 6.0, 4.0, 8.0).map(|(i, _)| i).filter(|&i| self.inside(i))
+        self.0?.nav.nearest(p, 6.0, 4.0, 8.0).map(|(i, _)| i)
     }
 
     fn next(&self, cell: u32, out: &mut Vec<u32>) {
         if let Some(map) = self.0 {
-            out.extend(map.nav.out(cell).map(|e| e.to).filter(|&i| map.nav.in_map(i)));
+            // Ground the level's starts do not reach counts too: a script
+            // or a vehicle can have taken the player there.
+            out.extend(map.nav.out(cell).map(|e| e.to));
         }
     }
 
@@ -74,8 +76,20 @@ impl Ground for Mesh<'_> {
 }
 
 impl Mesh<'_> {
-    fn inside(&self, cell: u32) -> bool {
-        self.0.is_some_and(|d| d.nav.in_map(cell))
+    /// The ground inside a script's place: each piece whose middle is in
+    /// it, and what lies under its own middle.
+    fn spots(&self, place: &VolumeBox) -> Vec<Vec3> {
+        let Some(map) = self.0 else { return Vec::new() };
+        let middle = place.floor();
+        let holds = |p: Vec3| place.contains([p[0], p[1], p[2] + 0.1]);
+        let spot = |poly: &bots::nav::Poly| {
+            if holds(poly.center) {
+                return Some(poly.center);
+            }
+            let under = poly.contains_xy(middle).then(|| [middle[0], middle[1], poly.z_at(middle)])?;
+            holds(under).then_some(under)
+        };
+        map.nav.polys.iter().filter_map(spot).collect()
     }
 }
 
@@ -99,6 +113,8 @@ pub(super) struct Play {
     /// Each device's position, and the player's height, at the last look.
     devices: HashMap<u32, f32>,
     height: f32,
+    /// The ground inside each trigger volume a script has waited at.
+    spots: HashMap<u16, Vec<Vec3>>,
     /// The markers the scripts turned on, and the call read up to.
     markers: Vec<Thing>,
     calls: u64,
@@ -122,6 +138,7 @@ impl Play {
             looked: None,
             devices: HashMap::new(),
             height: 0.0,
+            spots: HashMap::new(),
             markers: Vec::new(),
             calls: 0,
             hands: Hands::default(),
@@ -319,7 +336,13 @@ impl Play {
                     .map_or_else(|| format!("trigger {t}"), |(_, n)| n.clone());
                 if self.sight.hints.iter().all(|h| h.name != name) {
                     let inside = volume.contains(self.sight.at);
-                    self.sight.hints.push(Hint { name, at: volume.floor(), inside });
+                    let mesh = Mesh(self.mesh.as_deref());
+                    let spots = if mesh.ready() {
+                        self.spots.entry(t).or_insert_with(|| mesh.spots(volume)).clone()
+                    } else {
+                        Vec::new()
+                    };
+                    self.sight.hints.push(Hint { name, at: volume.floor(), spots, inside });
                 }
             }
             if rest.rest == "sleep_until" {

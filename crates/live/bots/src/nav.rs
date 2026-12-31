@@ -224,6 +224,10 @@ pub(crate) fn stands_on(walls: &Walls, poly: &Poly) -> bool {
         })
 }
 
+/// The deepest fall of a campaign's mesh, and how far out it lands, in
+/// world units ([`NavMesh::add_falls`]).
+const FALL: f32 = 8.0;
+const SLIDE: f32 = 6.0;
 const JUMP_STEPS: usize = 12;
 const FLAT_JUMP_RISE: f32 = 0.36;
 /// The top of a standing jump over its takeoff (world units): a jump
@@ -931,6 +935,77 @@ impl NavMesh {
         edges.extend(back);
         mesh.set_edges(edges);
         mesh
+    }
+
+    /// Links each ledge and the top of each slope too steep to stand on
+    /// with the ground a body lands on when it walks off there, up to
+    /// [`FALL`] down and [`SLIDE`] out. A campaign goes this way (Halo's
+    /// valley is entered down a bank), where a match's mesh keeps to
+    /// [`Build::max_drop`]. Returns how many it added.
+    pub(crate) fn add_falls(&mut self, walls: &Walls, threads: Threads) -> usize {
+        const CHUNK: usize = 64;
+        let known: FxHashSet<_> = self.edges.iter().map(|e| (e.from, e.to)).collect();
+        let walked: FxHashSet<_> =
+            self.edges.iter().filter(|e| e.kind == Kind::Walk).map(|e| pair(key(e.a), key(e.b))).collect();
+        let found = ordered_build_chunks(self.polys.len(), CHUNK, threads, |range| {
+            let mut found = Vec::new();
+            for from in range {
+                let poly = &self.polys[from];
+                let n = poly.verts.len();
+                for i in 0..n {
+                    let (a, b) = (poly.verts[i], poly.verts[(i + 1) % n]);
+                    if walked.contains(&pair(key(a), key(b))) {
+                        continue;
+                    }
+                    if let Some(edge) = self.fall(from as u32, a, b, walls)
+                        && !known.contains(&(edge.from, edge.to))
+                    {
+                        found.push(edge);
+                    }
+                }
+            }
+            found
+        });
+        let mut edges = std::mem::take(&mut self.edges);
+        let had = edges.len();
+        edges.extend(found.into_iter().flatten());
+        let added = edges.len() - had;
+        self.set_edges(edges);
+        added
+    }
+
+    /// Where a body lands that walks off the side `a`-`b` of `from`.
+    fn fall(&self, from: u32, a: V3, b: V3, walls: &Walls) -> Option<Edge> {
+        let m = mid(a, b);
+        let along = sub(b, a);
+        let l = len([along[0], along[1], 0.0]);
+        if l < 1e-6 || !standing_clear(walls, m) {
+            return None;
+        }
+        let mut out = [along[1] / l, -along[0] / l, 0.0];
+        if dot(out, sub(m, self.polys[from as usize].center)) < 0.0 {
+            out = scale(out, -1.0);
+        }
+        let mut reach = 0.0;
+        while reach < SLIDE {
+            reach += 0.4;
+            let p = add(m, scale(out, reach));
+            let open = CROSSING_HEIGHTS
+                .iter()
+                .all(|&h| walls.clear(add(m, [0.0, 0.0, h]), add(p, [0.0, 0.0, h])));
+            if !open {
+                return None;
+            }
+            let Some((to, z)) = self.below(p, m[2] - 0.12, from) else { continue };
+            let landing = [p[0], p[1], z];
+            if m[2] - z <= FALL
+                && standing_clear(walls, landing)
+                && walls.clear(add(p, [0.0, 0.0, CROSSING_HEIGHTS[0]]), add(landing, [0.0, 0.0, 0.025]))
+            {
+                return Some(Edge { from, to, a, b, kind: Kind::Drop });
+            }
+        }
+        None
     }
 
     /// What lies past the boundary edge `a`-`e` of polygon `from`.

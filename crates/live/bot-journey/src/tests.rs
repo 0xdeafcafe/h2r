@@ -343,6 +343,7 @@ fn hints_are_weighed_only_when_they_are_on() {
         p.s.hints.push(Hint {
             name: "ambush".into(),
             at,
+            spots: Vec::new(),
             inside: false,
         });
         let world = |s: &mut Sight, _| s.hints.retain(|h| apart(h.at, s.at) > REACHED);

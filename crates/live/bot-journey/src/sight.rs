@@ -33,6 +33,9 @@ impl Door {
 pub struct Hint {
     pub name: String,
     pub at: Vec3,
+    /// Ground inside it, when it is known: its own floor can lie under the
+    /// level's.
+    pub spots: Vec<Vec3>,
     /// The player is inside it now.
     pub inside: bool,
 }

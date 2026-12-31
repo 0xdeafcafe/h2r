@@ -118,8 +118,15 @@ pub fn fingerprint(header: &[u8]) -> u64 {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    h
+    // A campaign's mesh has links a match's has not (`NavMesh::add_falls`):
+    // its own version, so a change to them builds no multiplayer map again.
+    let campaign = header.get(0x140..0x144) == Some(&[0; 4][..]) && header.starts_with(b"daeh");
+    if campaign { h ^ CAMPAIGN_LINKS } else { h }
 }
+
+/// The version of the links a campaign's mesh adds. **Change it whenever
+/// those change.**
+const CAMPAIGN_LINKS: u64 = 1;
 
 /// What the build needs from a map's cache header.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -323,6 +330,7 @@ fn build_map_with<R: Read + Seek>(
     let placements = traversals::Placements::read(&bytes, map)?;
     let pads = pads::read(&bytes, map)?;
     let starts = scenario_starts(&bytes, map)?;
+    let campaign = map.header().cache_type == map::CacheType::Campaign;
     let mut out = Vec::with_capacity(bsps.len());
     for id in bsps {
         let tag = map.tag(id).map_err(|x| e(&x))?.clone();
@@ -342,6 +350,9 @@ fn build_map_with<R: Read + Seek>(
         let bsp = tags::collision::Bsp::decode_structure(&b, loc.address, at).map_err(|x| e(&x))?;
         let obstacles = tags::structure::instance_collision_rings(&v).map_err(|x| e(&x))?;
         let mut data = cache::build_with(&bsp, &obstacles, threads)?;
+        if campaign {
+            data.nav.add_falls(&data.walls, threads);
+        }
         link_and_mark(&mut data, &placements, &starts, &pads);
         data.places = crate::places::Places::build_with(&data.nav, &data.walls, &starts, threads);
         data.places.pads = pads

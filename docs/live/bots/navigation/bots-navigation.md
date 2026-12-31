@@ -120,6 +120,13 @@ The mesh holds:
   - **vehicle**: the ground-vehicle planner filters the walk graph by
     chassis clearance and checks each steering span (§3.9).
 
+**A campaign's falls.** A campaign level's mesh also links a ledge, or the top
+of a bank too steep to stand on, with the ground a body lands on when it walks
+off there: up to 8 units down and 6 out (`nav::NavMesh::add_falls`). Halo's
+first valley is entered down such a bank. A multiplayer map's mesh has none, so
+`autonav::fingerprint` mixes the falls' own version (`CAMPAIGN_LINKS`) into a
+campaign's alone.
+
 **In the map.** Each polygon is in the map or out of it
 (`nav::NavMesh::mark_out_of_map`, run by `autonav::build_map` after the
 scenario's rides are linked). A polygon is in when a player start or a

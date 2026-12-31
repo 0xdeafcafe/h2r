@@ -590,7 +590,8 @@ impl Journey {
         }
         if self.hints {
             for h in &s.hints {
-                offer(Kind::Hint, &h.name, h.at, 80.0, true);
+                let at = reach.best(ground, &h.spots).unwrap_or(h.at);
+                offer(Kind::Hint, &h.name, at, 80.0, true);
             }
         }
         for t in &s.switches {

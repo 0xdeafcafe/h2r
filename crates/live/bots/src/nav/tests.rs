@@ -370,6 +370,18 @@ fn a_ledge_is_dropped_off_but_not_climbed() {
 }
 
 #[test]
+fn a_campaign_s_mesh_walks_off_a_high_ledge_and_slides_out_to_the_ground() {
+    // A shelf 4 high, and the ground two units out from its foot.
+    let mut m = floors(&[(0.0, 0.0, 2.0, 2.0, 0.0), (4.0, 0.0, 6.0, 2.0, 4.0)]);
+    assert!(kinds(&m, 1, 0).is_empty(), "a match's mesh keeps to its own drop");
+    assert_eq!(m.add_falls(&Walls::default(), crate::vis::Threads::foreground()), 1);
+    assert_eq!(kinds(&m, 1, 0), vec![Kind::Drop]);
+    assert!(kinds(&m, 0, 1).is_empty());
+    let mut far = floors(&[(0.0, 0.0, 2.0, 2.0, 0.0), (4.0, 0.0, 6.0, 2.0, FALL + 1.0)]);
+    assert_eq!(far.add_falls(&Walls::default(), crate::vis::Threads::foreground()), 0, "too deep");
+}
+
+#[test]
 fn a_stair_standing_on_an_uncut_floor_is_walked_up() {
     // The floor runs on under the treads, as a block-out's does.
     let m = floors(&[

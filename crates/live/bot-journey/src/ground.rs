@@ -73,6 +73,15 @@ impl Reach {
         Some((at, *self.0.get(&cell)?))
     }
 
+    /// The one of `spots` with the shortest way there.
+    pub fn best(&self, ground: &dyn Ground, spots: &[Vec3]) -> Option<Vec3> {
+        spots
+            .iter()
+            .filter_map(|&at| self.to(ground, at))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(at, _)| at)
+    }
+
     /// The reachable ground nearest `at`, and how far it is.
     pub fn towards(&self, ground: &dyn Ground, at: Vec3) -> Option<(Vec3, f32)> {
         self.0
