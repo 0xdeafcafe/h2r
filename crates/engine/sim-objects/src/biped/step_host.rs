@@ -2096,7 +2096,8 @@ mod tests {
 
     #[test]
     fn a_pill_in_a_valley_goes_on_along_it() {
-        let mut f = Fake { hulls: Some(valley()), ..Fake::default() };
+        let mut f = Fake::default();
+        f.hulls = Some(valley());
         let pill = Pill::upright([0.0; 3], 1.5, RADIUS);
         let moved = block_on(slide(&mut f, &pill, [0.5, 1.0, -0.2]));
         let went = sub(moved.pill.bottom, pill.bottom);
