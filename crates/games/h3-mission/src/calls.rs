@@ -86,7 +86,7 @@ pub const DROPPED: &[(&str, &[&str])] = &[
     (
         "HUD parts and text the level does not have",
         &[
-            "cinematic_set_chud_objective", "chud_show_arbiter_ai_navpoint", "chud_show_fire_grenades",
+            "chud_show_arbiter_ai_navpoint", "chud_show_fire_grenades",
             "chud_show_spike_grenades", "chud_show_grenades", "chud_show_motion_sensor", "chud_show_shield",
             "chud_show_weapon_stats", "hud_set_training_text", "play_cortana_effect", "chud_cortana_suck",
             "cortana_effect_kill",
@@ -280,6 +280,15 @@ pub fn rewrite<'a>(
             Value::of(any_of(&points), ty::POINT)
         }
         ("ai_get_point_count", [set]) => Value::number(t.points(set, frame).len() as f32, types::SHORT),
+        // A new objective is a title row like a chapter's. Halo 2's HUD has
+        // no place of its own for it, so it is shown where titles are.
+        ("cinematic_set_chud_objective", [title]) => {
+            let title = t.value(title, t.type_index("cutscene_title"), frame);
+            if title.missing {
+                return Some(t.nowhere(e));
+            }
+            statement(Node::call("cinematic_set_title", [title.node]))
+        }
         // The exit by its own animation, as Halo 1's rule has it.
         ("unit_exit_vehicle", [unit]) => {
             let unit = t.value(unit, ty::UNIT, frame);

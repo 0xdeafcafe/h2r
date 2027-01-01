@@ -235,6 +235,7 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 | An animation played from a point | played where the actor stands |
 | Films | see [what a film leaves out](#what-a-film-leaves-out) |
 | Lines | the actor's lips do not move with them, and he does not turn to whom he speaks |
+| An objective's text on the HUD | shown as a title, where Halo 2 shows its own |
 | Equipment, postures, training text, scoring | left out, counted by name |
 
 ## Checking

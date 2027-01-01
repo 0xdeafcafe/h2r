@@ -151,6 +151,7 @@ fn names() -> Names {
     let mut names = Names {
         objects: vec![("crate_a".into(), true), ("crate_b".into(), true), ("gone".into(), false)],
         volumes: vec!["tv_gate".into()],
+        titles: vec!["obj_0".into()],
         folders: vec![("crates".into(), vec!["crate_a".into(), "crate_b".into()], 3)],
         points: Points {
             before: 1,
@@ -298,6 +299,13 @@ fn a_switch_no_script_turns_is_settled_and_so_is_arithmetic_of_numbers() {
     let out = texts(vec![script("dormant", "main", begin(vec![debug, pause, never]))], globals);
     assert_eq!(out["main"], "(script dormant main (begin (sleep 90) (sleep_forever)))");
     assert_eq!(out["g_wait"], "(global \"short\" g_wait 60)");
+}
+
+#[test]
+fn a_new_objective_is_shown_as_a_title() {
+    let tell = |title: &str| void("cinematic_set_chud_objective", vec![named("cutscene_title", title)]);
+    let out = texts(vec![script("dormant", "main", begin(vec![tell("obj_0"), tell("obj_9")]))], vec![]);
+    assert_eq!(out["main"], "(script dormant main (cinematic_set_title \"obj_0\"))");
 }
 
 #[test]
