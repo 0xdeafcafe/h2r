@@ -535,11 +535,6 @@ mod tests {
             "(if (or (= (game_difficulty_get) \"heroic\") (= (game_difficulty_get) \"legendary\")) (ai_place \"sq\"))"
         );
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::share;
 
     #[test]
     fn a_number_is_shared_up_to_the_counts_and_then_up_to_the_starts() {
