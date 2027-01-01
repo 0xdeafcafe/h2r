@@ -129,7 +129,7 @@ pub fn fingerprint(header: &[u8]) -> u64 {
 
 /// The version of the cuts and links only a campaign's mesh has. **Change it whenever
 /// those change.**
-const CAMPAIGN_LINKS: u64 = 5;
+const CAMPAIGN_LINKS: u64 = 6;
 
 /// What the build needs from a map's cache header.
 #[derive(Clone, Debug, PartialEq, Eq)]

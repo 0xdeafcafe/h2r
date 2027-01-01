@@ -31,8 +31,9 @@ const FLAT: f32 = 0.05;
 /// A raised floor is this far over the surface it is raised onto, as its
 /// corners are on a surface that bulges between them.
 const OVER: f32 = 0.02;
-/// The least upward part of a floor's normal: 45 degrees, as the levels' own.
-const LEVEL: f32 = std::f32::consts::FRAC_1_SQRT_2 - 1e-4;
+/// The most a raised floor rises along its way: 40 degrees. A body slows to
+/// nothing up a slope of 45, and slides off one a little steeper.
+const STEEP: f32 = 0.84;
 /// Two corners nearer than this are one.
 const WELD: f32 = 0.002;
 /// Floors are judged this many at a time.
@@ -221,7 +222,7 @@ impl<'w> Cover<'w> {
                 continue;
             }
             is_cut = true;
-            if is_level(&walked) {
+            if !is_raised || is_level(&walked) {
                 out.push(walked.verts);
             }
         }
@@ -232,7 +233,7 @@ impl<'w> Cover<'w> {
     /// as high all over as what covers `ring` is, and with nothing standing
     /// on it or a body's reach past it.
     fn is_open(&self, floor: &Poly, ring: &[V3], walked: &Poly) -> bool {
-        is_level(walked)
+        (walked.verts == ring || is_level(walked))
             && (0..2).all(|axis| {
                 let (lo, hi) = extent(ring, axis);
                 let rays = ((hi - lo) / RAYS).ceil().max(1.0) as usize;
@@ -285,11 +286,10 @@ fn crossing(t: &[V3; 3], p: V3) -> Option<(f32, bool)> {
 
 /// Whether a floor is no steeper anywhere than a body walks.
 fn is_level(floor: &Poly) -> bool {
-    floor.normal[2] >= LEVEL
-        && ring_sides(&floor.verts).all(|(a, b)| {
-            let level = super::dist_xy(a, b);
-            (a[2] - b[2]).abs() <= level * 1.1 + OVER
-        })
+    let [x, y, z] = floor.normal;
+    (x * x + y * y).sqrt() <= STEEP * z
+        && ring_sides(&floor.verts)
+            .all(|(a, b)| (a[2] - b[2]).abs() <= super::dist_xy(a, b) * STEEP + OVER)
 }
 
 /// The extent of `ring` along `axis`.

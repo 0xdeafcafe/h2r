@@ -218,7 +218,7 @@ below.
 - **Floors with things on them** (`bots::nav::cut`): a campaign's mesh
   cuts each floor that a placed piece of the level stands on, down to
   0.25 wide. A covered piece is raised up to 1.2 onto what covers it, and
-  left out when that is steeper than 45 degrees. An imported level runs its
+  left out when that is steeper than 40 degrees. An imported level runs its
   ground on under its rocks, slabs and pipes.
 - **Corners and doorways** (`bots::nav`): paths keep 0.3 off wall
   corners, a seam or step link's portal is cut to the polygon beyond
