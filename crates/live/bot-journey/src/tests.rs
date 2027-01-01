@@ -410,3 +410,29 @@ fn another_structure_has_ground_of_its_own() {
     j.new_ground(0);
     assert!(j.ever.is_empty());
 }
+
+#[test]
+fn it_stays_out_of_a_place_that_kills() {
+    for name in ["ziggurat_kill_player02", "evac_hangar_kill_trig", "tv_jw_out_of_bounds", "kill_box_1"] {
+        assert!(deadly(name), "{name}");
+    }
+    for name in ["tv_elev_nokill", "shafta_killer_trigger", "killitall"] {
+        assert!(!deadly(name), "{name}");
+    }
+    let ground = Grid::new(&["....."]);
+    let hint = Hint { name: "pit".into(), at: ground.middle(4), spots: vec![ground.middle(4)], inside: false };
+    let mut s = Sight { at: ground.middle(0), alive: true, hints: vec![hint], ..Sight::default() };
+    let mut j = Journey::new(true);
+    let after = |j: &Journey| j.aim.as_ref().map(|a| a.name.clone());
+    for _ in 0..DEATHS {
+        j.step(&s, &ground);
+        assert_eq!(after(&j).as_deref(), Some("pit"));
+        s.alive = false;
+        j.step(&s, &ground);
+        s.alive = true;
+        // The save loads: the clock runs back.
+        j.tick = Some(s.tick + 1);
+    }
+    j.step(&s, &ground);
+    assert_ne!(after(&j).as_deref(), Some("pit"));
+}

@@ -322,7 +322,8 @@ fn mark(w: &mut Watch, position: Option<[f64; 3]>) {
 fn move_on<E>(run: &mut Checks<'_, E>, w: &mut Watch, from: usize, why: &str) -> bool {
     let waited = waited(run);
     let mut ways: Vec<usize> = (0..w.stops.len())
-        .filter(|i| !w.been.contains(i) && !w.moved.contains(i) && w.stops[*i].script != ZONES)
+        .filter(|i| !w.been.contains(i) && !w.moved.contains(i))
+        .filter(|&i| w.stops[i].script != ZONES && !bot_journey::deadly(&w.stops[i].name))
         .filter(|i| *i >= from || names(why, &w.stops[*i].name))
         .collect();
     ways.sort_by_key(|&i| {

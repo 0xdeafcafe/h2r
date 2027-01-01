@@ -19,7 +19,7 @@ mod sight;
 pub use ground::{Ground, Reach};
 pub use sight::{Door, Hint, Sight, Thing, Vec3};
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -161,6 +161,15 @@ pub struct Report {
     pub steps: Vec<Step>,
 }
 
+/// Dying this often on the way to a script's place, it stays away.
+const DEATHS: u32 = 3;
+
+/// Whether a trigger's name says it kills: the box under a cliff, or the edge
+/// of the level.
+pub fn deadly(name: &str) -> bool {
+    name.split('_').any(|word| matches!(word, "kill" | "bounds" | "oob"))
+}
+
 /// What the seat does this tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Do {
@@ -210,6 +219,9 @@ pub struct Journey {
     /// cells of each are numbered from 0.
     structure: i32,
     others: BTreeMap<i32, (HashSet<u32>, HashSet<u32>)>,
+    /// How often it died on the way to a script's place. A save loaded
+    /// doesn't take that back.
+    deaths: HashMap<String, u32>,
     /// What the scripts have waited for, and the doors that have opened:
     /// only the first time of each is getting somewhere.
     waits: HashSet<String>,
@@ -268,6 +280,7 @@ impl Journey {
             ever: HashSet::new(),
             structure: 0,
             others: BTreeMap::new(),
+            deaths: HashMap::new(),
             waits: HashSet::new(),
             opened: HashSet::new(),
             walls: HashSet::new(),
@@ -305,6 +318,9 @@ impl Journey {
 
     /// One tick.
     pub fn step(&mut self, s: &Sight, ground: &dyn Ground) -> Do {
+        if let Some(aim) = self.aim.as_ref().filter(|a| !s.alive && a.kind == Kind::Hint) {
+            *self.deaths.entry(aim.name.clone()).or_default() += 1;
+        }
         if s.cinematic || !s.alive {
             // The scripts, or a new life, have the player.
             self.last = None;
@@ -366,6 +382,11 @@ impl Journey {
         if structure != self.structure {
             self.others.insert(std::mem::replace(&mut self.structure, structure), was);
         }
+    }
+
+    /// Whether a script waits at the place called `name` to kill who comes.
+    fn kills(&self, name: &str) -> bool {
+        deadly(name) || self.deaths.get(name).is_some_and(|n| *n >= DEATHS)
     }
 
     /// Everything that failed is worth another try, at once.
@@ -633,7 +654,7 @@ impl Journey {
             }
         }
         if self.hints {
-            for h in &s.hints {
+            for h in s.hints.iter().filter(|h| !self.kills(&h.name)) {
                 let at = reach.best(ground, &h.spots, h.at).unwrap_or(h.at);
                 offer(Kind::Hint, &h.name, at, 80.0, true);
             }
