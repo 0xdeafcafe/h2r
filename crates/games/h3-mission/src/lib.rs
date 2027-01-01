@@ -236,10 +236,32 @@ fn translate<R: Read + Seek>(
 /// The animation graphs the mission's scripts play, its films aside: no
 /// object of the level names some of them.
 pub fn graphs(mission: &Mission) -> Result<BTreeSet<String>> {
+    tags_named(mission, "animation_graph")
+}
+
+/// The effects the mission's scripts set off, outside its films.
+pub fn effects(mission: &Mission) -> Result<BTreeSet<String>> {
+    tags_named(mission, "effect")
+}
+
+fn tags_named(mission: &Mission, ty: &str) -> Result<BTreeSet<String>> {
     let program = Program::read(&mission.scenario.root)?;
     let played = program.scripts.iter().filter(|s| !calls::is_film(&s.root)).flat_map(|s| s.root.walk());
-    let graphs = played.filter(|e| e.ty == "animation_graph" && matches!(e.kind, Kind::Literal(_)));
-    Ok(graphs.filter_map(|e| e.name.clone()).filter(|name| !name.is_empty() && name != "none").collect())
+    let named = played.filter(|e| e.ty == ty && matches!(e.kind, Kind::Literal(_)));
+    Ok(named.filter_map(|e| e.name.clone()).filter(|name| !name.is_empty() && name != "none").collect())
+}
+
+/// The editor folders the mission's scripts make or remove whole.
+pub fn folders(mission: &Mission) -> Result<BTreeSet<usize>> {
+    let program = Program::read(&mission.scenario.root)?;
+    let named = program.scripts.iter().flat_map(|s| s.root.walk()).filter(|e| e.ty == "folder");
+    let all = rows(&mission.scenario.root, "editor_folders");
+    let index = |e: &campaign::scripts::Expr| match (e.name.as_deref(), &e.kind) {
+        (Some(name), _) => all.iter().position(|r| text(r, "name").eq_ignore_ascii_case(name)),
+        (None, Kind::Literal(word)) => Some((word >> 16) as usize),
+        _ => None,
+    };
+    Ok(named.filter_map(index).collect())
 }
 
 /// Every seat text the scripts name, with the run Halo 3 compiled it to.

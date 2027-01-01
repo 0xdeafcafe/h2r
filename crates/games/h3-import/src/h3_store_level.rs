@@ -943,6 +943,8 @@ fn convert_and_enter<R: Read + Seek>(
         if let Err(why) = mission::units(store, source, set, inputs, &mut objects, variants, step) {
             objects.losses.push((losses_key(&path), format!("the units of the mission's characters: {why}")));
         }
+        mission::effects(store, source, set, inputs, campaign, &mut objects, variants, step);
+        src.scripted_folders = h3_mission::folders(&campaign.mission).unwrap_or_default();
         films = Some(mission::films(store, source, set, campaign, &losses_key(&path), &mut objects, variants, step));
     } else if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),

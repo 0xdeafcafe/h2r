@@ -23,7 +23,7 @@ No mission text is in the repository. The rules name builtins; the scripts come 
 |---|---|
 | Halo 2 has it by that name, with as many arguments | itself |
 | `calls::RENAMED`, `SHORTER` | Halo 2's name, or its first arguments |
-| `calls::rewrite` | other calls that do the same: `volume_test_players` tests the list of players, a folder is each object in it, an effect on a point goes to a flag that stands there |
+| `calls::rewrite` | other calls that do the same: `volume_test_players` tests the list of players, a folder is each object in it (the nameless ones have names the import made, `scenario::folder_mark`, and are reached by how those start), an effect on a point goes to a flag that stands there |
 | `calls::ANSWERED` | a fixed answer |
 | Anything else, `calls::DROPPED` too | a stub of the type wanted, counted by name in the losses |
 

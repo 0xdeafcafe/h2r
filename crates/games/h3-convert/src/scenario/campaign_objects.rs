@@ -202,6 +202,10 @@ fn follow(b: &mut Block, ty: u8, named: bool, home: u16, within: u16) -> Vec<u16
     (0..16).filter(|&i| within >> i & 1 != 0 && i != home).collect()
 }
 
+/// The object names kept free for the people and things of films, which are
+/// named after the level's own.
+const FILM_NAMES: usize = 256;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write<R: Read + Seek>(
     map: &H3Map<R>,
@@ -233,7 +237,7 @@ pub(super) fn write<R: Read + Seek>(
     }
     // H2 has no folder form of object_create. Only these anonymous
     // scripted scenery placements need an appended object name.
-    let debris = if map.header().name == "100_citadel" {
+    let debris = if map.header().name == "100_citadel" && src.scripted_folders.is_empty() {
         rows(s, "editor_folders")?.iter().position(|r| {
             r.text("name").as_deref() == Some(h3_map::campaign::squads::tower::crash::FOLDER)
         })
@@ -338,6 +342,17 @@ pub(super) fn write<R: Read + Seek>(
                 name32(&mut entry, 0, &format!("flood_chunks_{}", p.index))?;
                 i = names.len() as i64;
                 names.push(entry);
+            }
+            let scripted = || usize::try_from(row.int("editor_folder_index")?).ok().filter(|f| src.scripted_folders.contains(f));
+            if i == -1 && let Some(folder) = scripted() {
+                if names.len() < Limits::ENGINE.object_names - FILM_NAMES {
+                    let mut entry = Block::zeroed(OBJECT_NAME_STRIDE as usize);
+                    name32(&mut entry, 0, &format!("{}{}", folder_mark(folder), names.len()))?;
+                    i = names.len() as i64;
+                    names.push(entry);
+                } else {
+                    misses.add(level.key.clone(), "no name is free for an object in a folder a script makes".into(), true);
+                }
             }
             if i != -1 {
                 let name = names

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Seek};
 
 use h1_store::Refs;
+use h3_convert::scenario::folder_mark;
 use h3_convert::structure::key;
 use h3_map::H3Map;
 use h3_map::tag::Struct;
@@ -69,6 +70,9 @@ pub struct Names {
     /// Each editor folder, with the names of what is in it and how many
     /// more in it have none.
     pub folders: Vec<(String, Vec<String>, usize)>,
+    /// The folders whose nameless objects the import gave a name that
+    /// starts with [`folder_mark`].
+    pub marked: BTreeSet<usize>,
     pub points: Points,
     pub seats: Seats,
     pub cast: Cast,
@@ -107,6 +111,15 @@ impl Names {
                 _ => *unnamed += 1,
             }
         }
+        let mut marked = BTreeSet::new();
+        for (i, (_, _, unnamed)) in folders.iter_mut().enumerate() {
+            let mark = folder_mark(i);
+            let named = objects.iter().filter(|(name, placed)| *placed && name.starts_with(&mark)).count();
+            if named > 0 {
+                marked.insert(i);
+                *unnamed = unnamed.saturating_sub(named);
+            }
+        }
         Self {
             objects,
             volumes: named("trigger_volumes"),
@@ -114,6 +127,7 @@ impl Names {
             device_groups: texts("device_groups"),
             profiles: texts("player_starting_profile"),
             folders,
+            marked,
             ..Self::default()
         }
     }

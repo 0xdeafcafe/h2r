@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use h3_convert::scenario::folder_mark;
 use h3_map::campaign::scripts::{Expr, Kind, Program};
 use hs::castable;
 use hs::casts::types;
@@ -562,7 +563,7 @@ impl<'a> Translator<'a> {
         } else if has(want) {
             return Value::of(Node::name(name), want);
         }
-        self.counts.unplaced(&format!("{} the level does not have", e.ty));
+        self.counts.unplaced(&format!("{} `{name}`, which the level does not have", e.ty));
         Value { missing: true, ..self.zero(want) }
     }
 
@@ -729,7 +730,7 @@ impl<'a> Translator<'a> {
         if make {
             self.counts.in_folders += unnamed;
         }
-        if held.is_empty() {
+        if held.is_empty() && !self.names.marked.contains(&folder) {
             return Node::Nothing;
         }
         self.asked.folders.insert((folder, make));
@@ -738,7 +739,11 @@ impl<'a> Translator<'a> {
 
     fn folder_body(&self, folder: usize, make: bool) -> Node {
         let call = if make { "object_create" } else { "object_destroy" };
-        Node::begin(self.names.folders[folder].1.iter().map(|name| Node::call(call, [Node::name(name)])))
+        let marked = self.names.marked.contains(&folder).then(|| {
+            Node::call(&format!("{call}_containing"), [Node::name(&folder_mark(folder))])
+        });
+        let held = self.names.folders[folder].1.iter().map(|name| Node::call(call, [Node::name(name)]));
+        Node::begin(held.chain(marked))
     }
 
     /// Whether the script called `name` has begun, or has ended.

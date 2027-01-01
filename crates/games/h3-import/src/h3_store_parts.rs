@@ -92,7 +92,9 @@ pub const STRUCTURE: u32 = 266;
 /// A squad takes the first task it can of the most pressing, not the least.
 /// An actor knows how each vehicle is driven.
 /// Every body a mission's squads wear has a Halo 2 unit to stand on, a giant's aside.
-pub const LEVEL: u32 = 294;
+/// An effect a script sets off is imported, and a script's folder takes the
+/// things in it that have no name.
+pub const LEVEL: u32 = 295;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

@@ -154,6 +154,7 @@ fn names() -> Names {
         volumes: vec!["tv_gate".into()],
         titles: vec!["obj_0".into()],
         folders: vec![("crates".into(), vec!["crate_a".into(), "crate_b".into()], 3)],
+        marked: BTreeSet::from([0]),
         points: Points {
             before: 1,
             sets: vec![PointSet {
@@ -337,7 +338,8 @@ fn folders_points_and_scripts_asked_about_get_what_they_need() {
     );
     assert_eq!(
         out["h3_folder_0_create"],
-        "(script static \"void\" h3_folder_0_create (begin (object_create \"crate_a\") (object_create \"crate_b\")))"
+        "(script static \"void\" h3_folder_0_create (begin (object_create \"crate_a\") (object_create \"crate_b\") \
+         (object_create_containing \"folder000_\")))"
     );
     assert_eq!(out["other"], "(script dormant other (begin (set h3_script_1_started true) (set h3_script_1_finished true)))");
 }

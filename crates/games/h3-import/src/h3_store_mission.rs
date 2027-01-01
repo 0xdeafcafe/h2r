@@ -143,6 +143,58 @@ fn graphs<R: Read + Seek>(
     }
 }
 
+/// Converts the effects the mission's scripts set off, which nothing else in
+/// the level names: its explosions and falling rocks.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn effects<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    campaign: &Campaign,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    let Ok(named) = h3_mission::effects(&campaign.mission) else { return };
+    let (prefix, effe) = (Game::Halo3.prefix(), h3_map::FourCc::new("effe").expect("a group"));
+    for path in named {
+        let key = h3_convert::structure::key(prefix, FourCC(*b"effe"), &path);
+        if out.written.contains_key(&key) {
+            continue;
+        }
+        let Some(id) = set.main.find_tag(&path, effe) else {
+            out.losses.push((key, "a script sets it off and the map does not have it".into()));
+            continue;
+        };
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut sound = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
+            arsenal::convert_refs(set, prefix, inputs.globals, Some(&mut sound), &key, &[(effe, id)], inputs.particles)
+        }));
+        let Ok(converted) = done else {
+            out.losses.push((key, "a script sets it off and its conversion panicked".into()));
+            continue;
+        };
+        out.materials.extend(converted.materials);
+        out.losses.extend(converted.losses);
+        for t in &converted.tags {
+            if out.written.contains_key(&t.key) {
+                continue;
+            }
+            let put = t.to_store().map_err(|e| e.to_string());
+            let put = put.and_then(|built| Ok((store.put_built(source, CONVERTER, &built).map_err(|e| e.to_string())?, built)));
+            match put {
+                Ok((put, built)) => {
+                    step.objects.add(&put);
+                    note_variant(variants, &t.key, &put);
+                    out.written.insert(t.key.clone(), tags::repo::format::encode(&built.tag));
+                }
+                Err(why) => out.losses.push((t.key.clone(), format!("not stored: {why}"))),
+            }
+        }
+    }
+}
+
 /// One graph by its path, and what it loses.
 fn graph<R: Read + Seek>(set: &mut MapSet<R>, sounds: &BTreeSet<TagKey>, path: &str) -> Result<(Built, Vec<String>), String> {
     let jmad = h3_map::FourCc::new("jmad").expect("a group");

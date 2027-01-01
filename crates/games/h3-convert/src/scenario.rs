@@ -339,6 +339,15 @@ pub struct Source {
     /// The scenario's `object_names`, which an attached trigger volume
     /// indexes.
     pub object_names: Vec<ObjectName>,
+    /// The `editor_folders` a mission's scripts make or remove whole.
+    pub scripted_folders: BTreeSet<usize>,
+}
+
+/// The start of the names this conversion gives the nameless objects in an
+/// editor folder. Halo 2's scripts know no folders, and reach them all by
+/// these characters.
+pub fn folder_mark(folder: usize) -> String {
+    format!("folder{folder:03}_")
 }
 
 /// One `object_names` element: the placement block its type names and the
