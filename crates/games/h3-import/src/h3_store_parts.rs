@@ -87,7 +87,8 @@ pub const STRUCTURE: u32 = 266;
 /// and its actors under its own lights.
 /// A plant whose picture is kept as linear light shows its own colours.
 /// A prop of a vehicle has a model of its own, and the vehicle keeps its.
-pub const LEVEL: u32 = 289;
+/// A chapter title says where it is shown.
+pub const LEVEL: u32 = 290;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

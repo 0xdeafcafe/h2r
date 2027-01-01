@@ -312,6 +312,10 @@ pub fn write_cameras(root: &mut Block, scenario: &Struct) -> Vec<String> {
     names
 }
 
+/// Where Halo 2's campaign shows a chapter title: top, left, bottom, right,
+/// of a screen of 640 by 480.
+const TITLE_PLACE: [u16; 4] = [422, 0, 480, 590];
+
 /// The chapter titles, by name, when the import wrote the text they are in.
 pub fn write_titles<R: Read + Seek>(
     root: &mut Block,
@@ -332,8 +336,12 @@ pub fn write_titles<R: Read + Seek>(
         if !name.is_empty() {
             b.string_id(0, &name);
         }
-        // Halo 3 lays its titles out on another screen. With no size they go
-        // where Halo 2 puts its own, in its own title font.
+        // Halo 3 lays its titles out on another screen, so they go where Halo 2's
+        // campaign has its own, in its own title font. The level's HUD is a
+        // multiplayer one, which has no place for a title that names none.
+        for (i, edge) in TITLE_PLACE.into_iter().enumerate() {
+            b.put_u16(4 + 2 * i as u32, edge);
+        }
         b.put_u16(0xc, int(t, "horizontal_justification").clamp(0, 2) as u16).put_u16(0xe, 9).put_u32(0x10, 0x00ff_ffff);
         for (at, field) in [(0x18, "fade_in_time"), (0x1c, "up_time"), (0x20, "fade_out_time")] {
             b.put_f32(at, t.float(field).filter(|s| s.is_finite()).unwrap_or(0.0));
