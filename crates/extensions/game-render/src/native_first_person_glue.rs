@@ -426,7 +426,7 @@ impl Host for Glue {
             // Nothing is made before the first model has loaded, which on a
             // busy machine is frames after the view first asks for it.
             let Some(lit) = lit.as_mut() else {
-                skipped(Skipped::StaleSet);
+                skipped(Skipped::Unresident);
                 return 0;
             };
             let mut layer_names = Vec::new();
