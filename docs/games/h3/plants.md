@@ -56,6 +56,7 @@ Plants in the cache can be edited with ick's plant brush. Baked plants are part 
 
 - The shader is a copy of Halo 2's own decorator model shader (`tags::TEMPLATE`) with the set's texture.
 - A two sided set has each triangle twice, once each way round.
+- A texture Halo 3 keeps as linear light (`curve` 3, the ivy's) is stored again in gamma 2 as `<path>_gamma`, the way Halo 2 reads every picture (`h3_map::bitmap::Level::linear_to_gamma`).
 - The level's list has a place for every `dctr` of the map, in tag order. One that does not convert leaves its place empty.
 
 ## Light

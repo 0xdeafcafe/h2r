@@ -33,6 +33,39 @@ fn bc1_palette(block: &[u8], four: bool) -> [[u8; 4]; 4] {
     }
 }
 
+/// The 5:6:5 colour of linear light as one kept in gamma 2.
+fn rgb565_in_gamma(v: u16) -> u16 {
+    let root = |c: u16, most: u16| ((f32::from(c) * f32::from(most)).sqrt() + 0.5) as u16;
+    root(v >> 11, 31) << 11 | root(v >> 5 & 63, 63) << 5 | root(v & 31, 31)
+}
+
+/// A BC1 colour half of linear light as one kept in gamma 2, by its two ends.
+/// Unless `four`, their order says how many colours it has, and is kept.
+fn bc1_in_gamma(block: &mut [u8], four: bool) {
+    let ends = [0, 2].map(|o| u16::from_le_bytes([block[o], block[o + 1]]));
+    let [mut a, mut b] = ends.map(rgb565_in_gamma);
+    if !four && ends[0] > ends[1] && a <= b {
+        if a == b {
+            // One colour: with the ends level, no texel may ask for the clear one.
+            block[4..8].fill(0);
+        } else {
+            // The ends change places, and every texel with them.
+            (a, b) = (b, a);
+            for x in &mut block[4..8] {
+                *x ^= 0x55;
+            }
+        }
+    } else if !four && ends[0] <= ends[1] && a > b {
+        (a, b) = (b, a);
+        for x in &mut block[4..8] {
+            // 0 and 1 change places; the half blend and the clear one stay.
+            *x ^= 0x55 & !(*x >> 1);
+        }
+    }
+    block[..2].copy_from_slice(&a.to_le_bytes());
+    block[2..4].copy_from_slice(&b.to_le_bytes());
+}
+
 /// The 16 values of a BC4 block (8 bytes: two endpoints, 16 3-bit codes).
 fn bc4(block: &[u8]) -> [u8; 16] {
     let (a0, a1) = (block[0] as u32, block[1] as u32);
@@ -128,6 +161,21 @@ impl Level {
             }
         }
         Ok(out)
+    }
+
+    /// Turns colours kept as linear light into ones kept in gamma 2, which is
+    /// how Halo 2 reads every picture. The alpha is left. Returns whether the
+    /// format is one it turns: `dxt1`, `dxt3` and `dxt5`.
+    pub fn linear_to_gamma(&mut self) -> bool {
+        let (size, at) = match self.format {
+            Format::Dxt1 => (8, 0),
+            Format::Dxt3 | Format::Dxt5 => (16, 8),
+            _ => return false,
+        };
+        for block in self.data.chunks_exact_mut(size) {
+            bc1_in_gamma(&mut block[at..], at != 0);
+        }
+        true
     }
 
     /// The 16 texels of a compressed block.
@@ -233,5 +281,57 @@ impl Level {
             }
             f => return Err(Error::Unsupported(format!("decoding {}", f.name()))),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn level(format: Format, data: Vec<u8>) -> Level {
+        Level { level: 0, face: 0, width: 4, height: 4, format, data }
+    }
+
+    /// Every texel is the root of what it was, within what 5:6:5 ends hold.
+    fn is_root(mut l: Level) {
+        let before = l.to_rgba8().unwrap();
+        assert!(l.linear_to_gamma());
+        for (a, b) in before.chunks_exact(4).zip(l.to_rgba8().unwrap().chunks_exact(4)) {
+            assert_eq!(a[3], b[3], "the alpha stays");
+            for (a, b) in a.iter().zip(b).take(3) {
+                let root = (f32::from(*a) / 255.0).sqrt() * 255.0;
+                assert!((root - f32::from(*b)).abs() < 24.0, "{a} -> {b}, not {root}");
+            }
+        }
+    }
+
+    #[test]
+    fn linear_blocks_become_gamma_ones() {
+        // Near ends, as leaves have: 0x3a28 over 0x2966.
+        let ends = [0x28, 0x3a, 0x66, 0x29];
+        let texels = [0b1110_0100, 0b0001_1011, 0, 0xff];
+        let colour = [ends, texels].concat();
+        is_root(level(Format::Dxt1, colour.clone()));
+        is_root(level(Format::Dxt5, [vec![200, 10, 1, 2, 3, 4, 5, 6], colour].concat()));
+        // Three colours and a clear one.
+        is_root(level(Format::Dxt1, [[0x66, 0x29, 0x28, 0x3a], texels].concat()));
+    }
+
+    #[test]
+    fn a_blocks_kind_survives_ends_that_change_order() {
+        // Reds of 30 and 29 are one in gamma, so the green below decides.
+        for (c0, c1) in [(0xf000u16, 0xefe0u16), (0xefe0, 0xf000), (0x0841, 0x0840)] {
+            let data = [c0.to_le_bytes(), c1.to_le_bytes(), [0b1110_0100, 0b1110_0100], [0b1110_0100, 0b1110_0100]].concat();
+            let mut l = level(Format::Dxt1, data);
+            let clear = |l: &Level| l.to_rgba8().unwrap().chunks_exact(4).map(|t| t[3]).collect::<Vec<_>>();
+            let before = clear(&l);
+            l.linear_to_gamma();
+            assert_eq!(before, clear(&l), "{c0:x} {c1:x}");
+        }
+    }
+
+    #[test]
+    fn other_formats_are_left() {
+        assert!(!level(Format::A8, vec![7; 16]).linear_to_gamma());
     }
 }

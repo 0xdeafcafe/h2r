@@ -14,7 +14,7 @@ use std::io::{Read, Seek};
 use h1_assets::models::{Converted, SELF_ID};
 use h1_store::key::Game;
 use h1_store::{Built, Outcome, Refs};
-use h3_map::bitmap::{Bitmap, Fetched, Pages, fetch_levels};
+use h3_map::bitmap::{Bitmap, Fetched, Level, Pages, fetch_levels};
 use h3_map::resource::{MapSet, Play, Zone};
 use map::FourCC;
 use tags::repo::TagKey;
@@ -105,6 +105,8 @@ pub struct ReadBitmap {
     /// One per image read; a read that panicked keeps its panic, which
     /// [`ReadBitmap::convert`] resumes where the image is converted.
     fetched: Vec<std::thread::Result<std::result::Result<Fetched, h3_map::Error>>>,
+    /// Its colours are turned from linear light to gamma 2.
+    to_gamma: bool,
 }
 
 /// A converted `bitm`, ready for a [`Sink`].
@@ -138,7 +140,7 @@ pub fn read_bitmap<R: Read + Seek>(
             break;
         }
     }
-    Ok(ReadBitmap { name, key, bm, fetched })
+    Ok(ReadBitmap { name, key, bm, fetched, to_gamma: false })
 }
 
 impl ReadBitmap {
@@ -147,14 +149,29 @@ impl ReadBitmap {
         &self.key
     }
 
+    /// The bitmap as a tag of its own, `<path>_gamma`, for a Halo 2 shader to
+    /// read a picture Halo 3 keeps as linear light (`curve` 3).
+    pub fn in_gamma(mut self) -> Result<Self> {
+        self.name.push_str("_gamma");
+        self.key = key(FourCC(*b"bitm"), &self.name)?;
+        self.to_gamma = true;
+        Ok(self)
+    }
+
     /// Converts the bitmap and lays it out as its tag. A bitmap names no
     /// other tag, so it has no references but its own datum.
     pub fn convert(self) -> Result<ConvertedBitmap> {
-        let ReadBitmap { name, key, bm, fetched } = self;
+        let ReadBitmap { name, key, bm, fetched, to_gamma } = self;
         let mut fetched: Vec<_> = fetched.into_iter().map(Some).collect();
         let (converted, images) = convert_with(&bm, |i| {
             match fetched.get_mut(i).and_then(Option::take) {
-                Some(Ok(levels)) => Ok(levels?.levels()?),
+                Some(Ok(levels)) => {
+                    let mut levels = levels?.levels()?;
+                    if to_gamma && !levels.iter_mut().all(Level::linear_to_gamma) {
+                        return Err(Error::Invalid(format!("image {i} is not one that turns to gamma")));
+                    }
+                    Ok(levels)
+                }
                 Some(Err(panic)) => std::panic::resume_unwind(panic),
                 None => Err(Error::Invalid(format!("image {i} was not read"))),
             }
