@@ -90,7 +90,7 @@ pub struct Look {
     /// The share of the level's light he keeps.
     pub level_light: f32,
     pub lamps: Vec<Lamp>,
-    /// How many lights that move with him he has besides.
+    /// How many lights hang near him besides.
     pub carried: usize,
 }
 

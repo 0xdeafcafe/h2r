@@ -624,7 +624,12 @@ fn lights(t: &mut Translator<'_>, (film, scene): (usize, usize), shot: usize) ->
         let Some(object) = light.actor.and_then(|a| stage.actors.get(&(film, scene, a))) else { continue };
         let Some(look) = light.look.and_then(|id| of.looks.get(&id.0)) else { continue };
         if look.carried > 0 {
-            t.counts.unplaced("an actor's light in a film that is not from one side only");
+            t.counts.unplaced("a lamp of a film that hangs in the level");
+        }
+        // What lights an actor with no lamps is a lamp that hangs near him,
+        // and those are left out.
+        if look.lamps.is_empty() {
+            continue;
         }
         steps.push(Node::call(KEEP, [Node::name(object), real(look.level_light)]));
         for lamp in &look.lamps {

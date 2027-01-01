@@ -249,7 +249,7 @@ Each shot gives its actors a look (`nclt`): the share of the level's light an ac
 | `intensity`, `color` | a white surface facing it shows `color (2^intensity - 1)` (`0x822b9110`), as a directional light of three SH bands (`0x823008e8`) |
 | `level_light` | the share of the level's SH he keeps (`0x8257f0c8`) |
 | `environment_darken` of the shot | all but the lamps is eight stops darker for each 1 of it (`0x8244d778`) |
-| `lights` | `ligh` tags that move with him: left out, counted |
+| `lights` | `ligh` tags that hang near him and light the others too: left out, counted. An actor with no lamps keeps all of the level's light, where Halo 3 leaves him to these |
 
 The import works out each lamp's side and colour (`films::Lamp`). The mission's script gives them to the actors by the host builtins `film_lights_set`, `film_light_keep` and `film_light_add`, and `h3_render::probe::lit_by_a_film` mixes them into the object's probe.
 
