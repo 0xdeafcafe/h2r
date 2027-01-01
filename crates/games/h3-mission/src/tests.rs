@@ -349,7 +349,7 @@ fn an_effect_at_a_point_a_script_chooses_goes_to_one_it_can_choose() {
     let out = texts(vec![script("dormant", "main", begin(vec![pick, boom()]))], globals());
     assert!(out["main"].contains("(effect_new \"invented\\\\boom\" \"@0/0\")"), "{}", out["main"]);
     let out = texts(vec![script("dormant", "main", begin(vec![boom()]))], globals());
-    assert!(!out["main"].contains("effect_new"), "it starts where the level has no point");
+    assert!(!out.values().any(|s| s.contains("effect_new")), "it starts where the level has no point");
 }
 
 #[test]
