@@ -129,15 +129,35 @@ pub(super) fn plan_with_navigation(
         }]);
     }
     let mandatory: Vec<_> = common.iter().map(|mask| !mask.contains(&false)).collect();
+    let found = homes(structures, seam, &common, &all, &mandatory, split_navigation);
+    if found.is_ok() {
+        return found;
+    }
     // A member whose every cluster is at a seam is whole in every slot while
     // that fits, and has a home of its own like the others when it does not.
-    // One with no seam has nothing to be cut at.
-    let joined: Vec<_> = seam.removed.iter().map(|mask| !mask.contains(&true)).collect();
-    let found = homes(structures, seam, &common, &all, &mandatory, split_navigation);
-    if found.is_err() && mandatory != joined {
-        return homes(structures, seam, &common, &all, &joined, split_navigation);
-    }
-    found
+    // So has one with no seam: nobody walks out of it, so of the others'
+    // slots it needs no more than a place to stand for.
+    let common: Vec<_> = common
+        .into_iter()
+        .zip(structures)
+        .zip(&seam.removed)
+        .map(|((mask, c), removed)| {
+            let token = c.leaf_clusters.first().filter(|_| !removed.contains(&true));
+            token.map_or(mask, |&own| (0..c.source_clusters).map(|i| i == usize::from(own)).collect())
+        })
+        .collect();
+    let mandatory: Vec<_> = common
+        .iter()
+        .zip(&seam.removed)
+        .map(|(mask, removed)| !removed.contains(&true) && !mask.contains(&false))
+        .collect();
+    homes(structures, seam, &common, &all, &mandatory, split_navigation)
+}
+
+/// How a member that is not whole in a slot is cut: at the slot's corridor,
+/// or by whole clusters when it has no seam for one to follow.
+fn margin(corridor: Option<u8>, removed: &[bool]) -> Option<u8> {
+    corridor.filter(|_| removed.contains(&true))
 }
 
 fn homes(
@@ -188,12 +208,12 @@ fn homes(
                 // least two world units on both sides for the crossing.
                 // Start each trial from the authored cluster mask, since
                 // a wider cut may have included neighbouring clusters.
-                for margin in (2..=5).rev() {
+                for width in (2..=5).rev() {
                     clusters.clone_from_slice(common);
                     for (j, c) in structures.iter().enumerate() {
                         if !full[j] {
                             let removed = &seam.removed[j];
-                            let cut = cut::select(c, &common[j], removed, Some(margin))?;
+                            let cut = cut::select(c, &common[j], removed, margin(Some(width), removed))?;
                             for &cluster in &cut.clusters {
                                 clusters[j][cluster as usize] = true;
                             }
@@ -201,7 +221,7 @@ fn homes(
                         }
                     }
                     if room(&full, &staged) {
-                        corridor = Some(margin);
+                        corridor = Some(width);
                         break;
                     }
                 }
@@ -256,10 +276,11 @@ pub(super) fn apply(
         let mask = &slot.clusters[i];
         if mask.len() != c.source_clusters
             || slot.full[i] && mask.contains(&false)
-            || mask
-                .iter()
-                .zip(&common[i])
-                .any(|(&kept, &required)| required && !kept)
+            || seam.removed[i].contains(&true)
+                && mask
+                    .iter()
+                    .zip(&common[i])
+                    .any(|(&kept, &required)| required && !kept)
         {
             return Err(invalid("partition slot omits a required cluster"));
         }
@@ -267,7 +288,7 @@ pub(super) fn apply(
             plane_ids.extend((0..c.collision.planes.len()).map(|j| Some(base + j)));
             maps.push((0..c.collision.surfaces.len()).map(Some).collect());
         } else {
-            let cut = cut::select(c, mask, &seam.removed[i], slot.corridor)?;
+            let cut = cut::select(c, mask, &seam.removed[i], margin(slot.corridor, &seam.removed[i]))?;
             if cut.clusters.iter().any(|&cluster| !mask[cluster as usize]) {
                 return Err(invalid("partition slot omits a resident cluster"));
             }

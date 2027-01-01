@@ -101,7 +101,9 @@ impl Projection {
         let link = |i| index(i, nl, 0).map(|v| ns + usize::from(v));
         let mut groups = Groups::new(ns + nl);
         for (i, s) in sectors.iter().enumerate() {
-            groups.union(i, link(int(s, "first_link")? as u32)?);
+            if int(s, "first_link")? != -1 {
+                groups.union(i, link(int(s, "first_link")? as u32)?);
+            }
             if int(s, "hint_index")? as u16 != NONE {
                 groups.pin(i);
             }

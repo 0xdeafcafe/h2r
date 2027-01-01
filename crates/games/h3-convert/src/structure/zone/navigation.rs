@@ -514,7 +514,10 @@ fn append(
         }
         pf.sectors.push(Sector {
             flags: int(s, "path_finding_sector_flags")? as u16,
-            first_link: link(int(s, "first_link")? as u32)?.into(),
+            first_link: match int(s, "first_link")? {
+                -1 => NONE.into(),
+                i => link(i as u32)?.into(),
+            },
             hint: ids.chain(int(s, "hint_index")? as u16)?,
         });
     }
@@ -573,6 +576,33 @@ fn append(
     }
     for v in vertices {
         pf.vertices.push(floats(v, "point")?);
+    }
+    Ok(())
+}
+
+/// Gives each sector with no outline one of no size that nobody stands on.
+/// The Storm and The Ark each have such a sector, and a tree that leads to
+/// it. Halo 2 walks a sector's links until it is round.
+fn close_rings(pf: &mut PathfindingData) -> Result<()> {
+    for (i, s) in pf.sectors.iter_mut().enumerate() {
+        if s.first_link != u32::from(NONE) {
+            continue;
+        }
+        let first = pf.links.len();
+        s.flags = 0;
+        s.first_link = index(0, 1, first)?.into();
+        for next in [first + 1, first + 2, first] {
+            pf.links.push(Link {
+                vertex1: 0,
+                vertex2: 0,
+                flags: 0,
+                hint: NONE,
+                forward_link: index(0, 1, next)?,
+                reverse_link: NONE,
+                left_sector: i as u16,
+                right_sector: NONE,
+            });
+        }
     }
     Ok(())
 }
@@ -837,6 +867,7 @@ pub(super) fn convert(
     if omitted > 0 {
         lost.insert("navigation seam ends left closed".into(), omitted);
     }
+    close_rings(&mut pf)?;
     let expected = owners
         .iter()
         .flat_map(|m| m.surfaces.iter().flatten())
@@ -1028,6 +1059,18 @@ mod tests {
             def: child(nav, name),
             values: data.iter().copied().map(Value::Int).collect(),
         }
+    }
+
+    #[test]
+    fn a_sector_with_no_outline_gets_one_nobody_stands_on() {
+        let mut pf = pair();
+        let links = pf.links.len();
+        pf.sectors.push(Sector { flags: 25, hint: NONE, first_link: NONE.into() });
+        assert!(pf.sector_ring(2).is_none());
+        close_rings(&mut pf).unwrap();
+        assert_eq!(pf.sector_ring(2).unwrap(), [links, links + 1, links + 2]);
+        assert_eq!(pf.sectors[2].flags, 0);
+        assert_eq!(pf.sectors[0].first_link, 0, "one with an outline keeps it");
     }
 
     #[test]
