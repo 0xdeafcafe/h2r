@@ -407,7 +407,7 @@ fn place<'a>(
     let one = |name: Node, count: Option<Node>| Node::call("ai_place", std::iter::once(name).chain(count));
     let squads: Vec<_> = match t.token(who, frame) {
         Some(name) if !name.contains('/') => {
-            t.names.cast.placed_by(name).into_iter().map(|s| (s.name.clone(), s.place_on, s.count)).collect()
+            t.names.cast.placed_by(name).into_iter().map(|s| (s.name.clone(), s.place_on, [s.count, s.starts.len() as u16])).collect()
         }
         _ => Vec::new(),
     };
@@ -425,20 +425,16 @@ fn place<'a>(
         let place = one(who.node, count.map(|c| c.node));
         return Some(statement(Node::begin([place, t.placed(&units)])));
     }
-    // A number goes to the fireteams in order, each up to its own count.
-    let mut left = count.as_ref().and_then(|c| c.known);
+    let known = count.as_ref().and_then(|c| c.known);
+    let shares = known.map(|n| share(n, &squads.iter().map(|s| s.2).collect::<Vec<_>>()));
     let mut placed = Vec::new();
-    for (i, (name, place_on, own)) in squads.into_iter().enumerate() {
-        let number = match (&count, left) {
+    for (i, (name, place_on, _)) in squads.into_iter().enumerate() {
+        let number = match (&count, &shares) {
             (None, _) => None,
-            (Some(_), Some(n)) => {
-                let mine = n.min(f32::from(own));
-                left = Some(n - mine);
-                if mine <= 0.0 {
-                    continue;
-                }
-                Some(Node::atom(format!("{mine}")))
-            }
+            (Some(_), Some(shares)) => match shares[i] {
+                0 => continue,
+                mine => Some(Node::atom(format!("{mine}"))),
+            },
             (Some(_), None) if i > 0 => break,
             (Some(c), None) => Some(c.node.clone()),
         };
@@ -447,6 +443,22 @@ fn place<'a>(
     let units = t.token(who, frame).map(|name| t.names.cast.units_of(name)).unwrap_or_default();
     placed.push(t.placed(&units));
     Some(statement(Node::begin(placed)))
+}
+
+/// A script's number shared over fireteams of these counts and starts: each
+/// in order up to its own count, and what is left to where there are starts
+/// for more. The Storm asks for six of a squad that is two by itself.
+fn share(n: f32, teams: &[[u16; 2]]) -> Vec<u16> {
+    let mut left = n.max(0.0) as u16;
+    let mut out = vec![0; teams.len()];
+    for most in [0, 1] {
+        for (mine, team) in out.iter_mut().zip(teams) {
+            let more = team[most].saturating_sub(*mine).min(left);
+            *mine += more;
+            left -= more;
+        }
+    }
+    out
 }
 
 /// The statement, on the difficulties of a `place_on` mask alone.
@@ -522,5 +534,18 @@ mod tests {
             on_difficulties(0b1100, place()).to_string(),
             "(if (or (= (game_difficulty_get) \"heroic\") (= (game_difficulty_get) \"legendary\")) (ai_place \"sq\"))"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::share;
+
+    #[test]
+    fn a_number_is_shared_up_to_the_counts_and_then_up_to_the_starts() {
+        assert_eq!(share(4.0, &[[3, 5], [1, 1]]), [3, 1]);
+        assert_eq!(share(6.0, &[[2, 8]]), [6], "more than it is by itself");
+        assert_eq!(share(9.0, &[[2, 3], [1, 2]]), [3, 2], "no more than there are starts");
+        assert_eq!(share(1.0, &[[2, 3], [1, 2]]), [1, 0]);
     }
 }

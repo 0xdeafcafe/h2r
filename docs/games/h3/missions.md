@@ -52,7 +52,7 @@ A definition the compiler refuses is left empty and named in the losses. The res
 | Halo 3 | Halo 2 |
 |---|---|
 | A fireteam for some difficulties | its `ai_place` runs on those |
-| `(ai_place squad n)` | `n` shared over the fireteams in order, each up to its own count |
+| `(ai_place squad n)` | `n` shared over the fireteams in order, each up to its own count; what is left goes to those with starts for more |
 | A start's or fireteam's placement script | the start's, by the compiled script's index |
 | A squad placed as the level starts | a startup script places it |
 | A start whose character or vehicle did not convert | left out, and named |
