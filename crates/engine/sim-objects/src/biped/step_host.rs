@@ -543,6 +543,11 @@ fn past(left: [f32; 3], normal: [f32; 3], met: &[Hit]) -> [f32; 3] {
 async fn held<H: BipedHost>(host: &mut H, pill: &Pill) -> bool {
     let hulls = host.step_hulls();
     let (moved, _) = slide_over(host, hulls, pill, [0.0, 0.0, -GROUND_MARGIN]).await;
+    is_caught(pill, &moved)
+}
+
+/// Whether the faces a move of `pill` met hold it where it was.
+fn is_caught(pill: &Pill, moved: &pill::Moved) -> bool {
     moved.hits.len() > 1 && length(sub(moved.pill.bottom, pill.bottom)) < 0.1 * GROUND_MARGIN
 }
 
@@ -960,7 +965,9 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
             Slide { delta, travelled, hits, velocity_in: after.velocity, velocity_out: velocity },
         );
         let up = after.up;
-        let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR);
+        // A fall ends in a notch or a funnel of steep faces too ([`held`]):
+        // left in the air there, a biped neither walks nor jumps out.
+        let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR) || is_caught(&pill, &moved);
         let fall = -dot(after.velocity, up);
         if lands && fall > 0.0 {
             set_core(host, object, tail::SPEED, fall);
@@ -2119,6 +2126,23 @@ mod tests {
         assert!(stands(0.0, valley().to_vec()));
         assert!(!stands(1.0, valley().to_vec()), "it jumps out");
         assert!(!stands(0.0, valley()[..1].to_vec()), "one slope lets it down");
+    }
+
+    #[test]
+    fn a_fall_ends_between_two_slopes() {
+        let landed_at = |hulls: Vec<Hull>| {
+            let (mut f, o) = standing(0.0);
+            f.floor = Some(-100.0);
+            f.hulls = Some(Arc::new(hulls));
+            set_core(&mut f, o, ObjectCore::VELOCITY, [0.0, 0.0, -0.5]);
+            let prepared = block_on(prepare(&mut f, o)).expect("prepared");
+            let before = motion(&f, o, &prepared);
+            let falling = Motion { ground_normal: None, velocity: [0.0, 0.0, -0.5], ..before };
+            block_on(finish(&mut f, o, &prepared, &before, &falling));
+            core(&f, o, tail::SPEED)
+        };
+        near(landed_at(valley().to_vec()), 0.5, 1e-6);
+        assert_eq!(landed_at(valley()[..1].to_vec()), 0.0, "it slides down one");
     }
 
     #[test]

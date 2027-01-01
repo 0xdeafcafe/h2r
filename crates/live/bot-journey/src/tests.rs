@@ -518,3 +518,22 @@ fn it_leads_its_legs_round_a_door_that_stays_shut() {
         assert!(p.play(seconds, |_, _| {}, |p| p.at(b'T')), "locked {locked}: at {:?}", p.s.at);
     }
 }
+
+#[test]
+fn a_way_that_leaves_its_structure_counts_against_it_there() {
+    let key = Key(Kind::Hint, "tv_gate".into());
+    let mut j = Journey::new(true);
+    let s = Sight::default();
+    for round in 1..=3 {
+        j.begin(&s, key.0, key.1.clone(), [0.0; 3], [0.0; 3], true);
+        j.new_ground(1);
+        assert_eq!(j.tries[&key].failed, 0, "nothing is known of it from there");
+        j.new_ground(0);
+        assert_eq!(j.tries[&key].failed, round);
+    }
+    j.begin(&s, Kind::Explore, "ground 7".into(), [0.0; 3], [0.0; 3], false);
+    j.new_ground(1);
+    assert!(!j.seen.contains(&7), "cells are numbered anew there");
+    j.new_ground(0);
+    assert!(j.seen.contains(&7));
+}

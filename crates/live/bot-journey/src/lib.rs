@@ -285,6 +285,11 @@ fn across(a: Vec3, b: Vec3) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
+/// The ground an aim explores.
+fn ground_of(aim: &Aim) -> Option<u32> {
+    (aim.kind == Kind::Explore).then(|| aim.name.strip_prefix("ground ")?.parse().ok())?
+}
+
 fn apart(a: Vec3, b: Vec3) -> f32 {
     across(a, b).hypot(a[2] - b[2])
 }
@@ -416,7 +421,21 @@ impl Journey {
     /// The ground is another's now: that of `structure`. What it was after
     /// and had given up on is looked at again there: no way to a place from
     /// one structure says nothing of the way from the next.
+    ///
+    /// A way that left its structure counts against it there. Two structures
+    /// that each have the way to a place lead through the other would hand
+    /// the Clanker to and fro for good.
     pub fn new_ground(&mut self, structure: i32) {
+        if structure != self.structure
+            && let Some(aim) = &self.aim
+        {
+            match ground_of(aim) {
+                Some(cell) => {
+                    self.seen.insert(cell);
+                }
+                None => self.tries.entry(Key(aim.kind, aim.name.clone())).or_default().failed += 1,
+            }
+        }
         self.end(Outcome::Dropped);
         self.afresh();
         self.tries.retain(|key, _| key.0 != Kind::Explore);
@@ -537,8 +556,7 @@ impl Journey {
     fn learn(&mut self, was: &Aim, s: &Sight, ground: &dyn Ground) {
         let outcome = self.steps.last().map(|s| s.outcome);
         if outcome == Some(Outcome::Done)
-            && was.kind == Kind::Explore
-            && let Some(cell) = was.name.strip_prefix("ground ").and_then(|n| n.parse().ok())
+            && let Some(cell) = ground_of(was)
         {
             self.seen.insert(cell);
             self.ever.insert(cell);
