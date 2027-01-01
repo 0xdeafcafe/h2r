@@ -934,6 +934,20 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     Ok(Value::Null)
 }
 
+/// `player.bot_status`.
+fn bot_status(v: Value, _: &mut GameCtx<'_>) -> Result<Value, RpcError> {
+    let p: wire::BotStatusParams = if v.is_null() {
+        Default::default()
+    } else {
+        serde_json::from_value(v).map_err(|e| invalid(format!("{}: {e}", wire::BOT_STATUS)))?
+    };
+    let port = p.player.unwrap_or(PORT);
+    if port as usize >= SEATS {
+        return Err(invalid(format!("{}: player {port}: a local seat, 0 to 3", wire::BOT_STATUS)));
+    }
+    Ok(serde_json::to_value(status(port)).expect("player.bot_status serialises"))
+}
+
 fn pending_route(port: u32) -> Option<(u64, u64)> {
     let b = books(port)?;
     running_route(&b).then_some((b.generation, b.ticks))
@@ -953,6 +967,7 @@ pub mod route;
 /// Adds the method to `agent`.
 pub fn install(agent: &agent::Agent) {
     agent.add_game_method(wire::BOT, Access::Act, bot);
+    agent.add_game_method(wire::BOT_STATUS, Access::Read, bot_status);
     engine::hs_runtime::on_cinematic(
         "player.bot",
         std::sync::Arc::new(|on| CINEMATIC.store(on, Ordering::Relaxed)),

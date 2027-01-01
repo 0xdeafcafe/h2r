@@ -98,6 +98,8 @@ impl Mesh<'_> {
 struct Places {
     boxes: Vec<Option<VolumeBox>>,
     names: Vec<(u16, String)>,
+    /// Where each volume comes in the order the scripts tell the level.
+    order: HashMap<u16, u32>,
     flags: Vec<(String, Vec3)>,
 }
 
@@ -231,6 +233,12 @@ impl Play {
                 boxes: campaign_route::trigger_volumes(m)?,
                 names: engine::hs_runtime::inspect(|vm| campaign_route::volume_names(vm.scenario()))
                     .unwrap_or_default(),
+                order: engine::hs_runtime::inspect(|vm| campaign_route::derive(vm.scenario(), false))
+                    .unwrap_or_default()
+                    .iter()
+                    .zip(0..)
+                    .map(|(found, at)| (found.volume, at))
+                    .collect(),
                 flags: campaign_route::cutscene_flags(m)?,
             });
         }
@@ -349,7 +357,8 @@ impl Play {
                     } else {
                         Vec::new()
                     };
-                    self.sight.hints.push(Hint { name, at: volume.floor(), spots, inside });
+                    let order = places.order.get(&t).copied();
+                    self.sight.hints.push(Hint { name, at: volume.floor(), spots, inside, order });
                 }
             }
             if rest.rest == "sleep_until" {

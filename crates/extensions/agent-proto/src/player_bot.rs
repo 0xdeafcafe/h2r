@@ -7,8 +7,20 @@ use serde::{Deserialize, Serialize};
 /// `player.bot`: turn the brain on or off for a local seat. An act.
 pub const BOT: &str = "player.bot";
 
+/// `player.bot_status`: the same answer, read by who doesn't hold control.
+pub const BOT_STATUS: &str = "player.bot_status";
+
+/// `player.bot_status`'s params.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BotStatusParams {
+    /// The local seat, 0 to 3 (default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<u32>,
+}
+
 /// The methods above.
-pub const ALL: &[&str] = &[BOT];
+pub const ALL: &[&str] = &[BOT, BOT_STATUS];
 
 /// `player.bot`'s params. With no params it only reads the state.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -236,7 +248,7 @@ mod tests {
         assert_eq!(p.style.as_deref(), Some("wild"));
         assert!(serde_json::from_value::<BotParams>(json!({"on": 1})).is_err());
         assert!(serde_json::from_value::<BotParams>(json!({"seat": 1})).is_err());
-        assert_eq!(ALL, [BOT]);
+        assert_eq!(ALL, [BOT, BOT_STATUS]);
     }
 
     #[test]

@@ -37,6 +37,10 @@ a script that waits there again wants it again).
 | Ground across a gap, while driving | 40 | cells feet can't reach |
 | Get in a vehicle | 10 | the nearest upright one with a free driver's seat |
 
+A script's place that comes before the last one passed, in the order the
+scripts tell the level (`campaign_route::derive`), is worth 30: less than new
+ground. A script the player went round may wait there to the end.
+
 It stays out of a place whose name says it kills (`kill`, `bounds`), and of
 one it died on the way to three times.
 

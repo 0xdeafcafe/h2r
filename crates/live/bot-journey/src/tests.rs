@@ -345,6 +345,7 @@ fn hints_are_weighed_only_when_they_are_on() {
             at,
             spots: Vec::new(),
             inside: false,
+            order: None,
         });
         let world = |s: &mut Sight, _| s.hints.retain(|h| apart(h.at, s.at) > REACHED);
         assert!(p.play(200, world, |p| p.s.hints.is_empty()));
@@ -420,7 +421,7 @@ fn it_stays_out_of_a_place_that_kills() {
         assert!(!deadly(name), "{name}");
     }
     let ground = Grid::new(&["....."]);
-    let hint = Hint { name: "pit".into(), at: ground.middle(4), spots: vec![ground.middle(4)], inside: false };
+    let hint = Hint { name: "pit".into(), at: ground.middle(4), spots: vec![ground.middle(4)], inside: false, order: None };
     let mut s = Sight { at: ground.middle(0), alive: true, hints: vec![hint], ..Sight::default() };
     let mut j = Journey::new(true);
     let after = |j: &Journey| j.aim.as_ref().map(|a| a.name.clone());
@@ -444,4 +445,40 @@ fn it_steps_back_from_a_door_it_stands_against() {
     assert!(bars(door, [-0.2, 0.1, 0.0], [1.0, 0.0, 0.0]), "the ground past the door");
     assert!(bars(door, [-9.0, 0.0, 0.0], [-1.0, 0.0, 0.0]), "a door it is not at");
     assert!(!bars(door, [-9.0, 0.0, 0.0], [-2.0, 0.0, 0.0]), "ground short of the door");
+}
+
+#[test]
+fn a_place_the_level_has_gone_on_without_can_wait() {
+    let ground = Grid::new(&["........"]);
+    let hint = |name: &str, cell, order| Hint {
+        name: name.into(),
+        at: ground.middle(cell),
+        spots: vec![ground.middle(cell)],
+        inside: false,
+        order: Some(order),
+    };
+    let (cryo, hall, pods) = (hint("cryo", 0, 1), hint("hall", 4, 2), hint("pods", 7, 3));
+    let mut j = Journey::new(true);
+    let mut s = Sight { at: ground.middle(3), alive: true, hints: vec![cryo.clone(), hall], ..Sight::default() };
+    j.step(&s, &ground);
+    // The script in the hall goes on, and the next waits at the pods, which
+    // are further than the place skipped.
+    s.hints = vec![cryo, pods];
+    s.tick += SECOND;
+    j.step(&s, &ground);
+    s.tick += SECOND;
+    j.step(&s, &ground);
+    assert_eq!(j.aim.as_ref().map(|a| a.name.as_str()), Some("pods"));
+}
+
+#[test]
+fn to_and_fro_between_two_structures_is_getting_nowhere() {
+    let ground = Grid::new(&["."]);
+    let mut j = Journey::new(false);
+    let mut s = Sight { at: ground.middle(0), alive: true, ..Sight::default() };
+    for tick in 0..100 {
+        (s.tick, s.bsp) = (tick, (tick / 10 % 2) as i32);
+        j.step(&s, &ground);
+    }
+    assert!(j.report().quiet_ticks > 80, "{}", j.report().quiet_ticks);
 }

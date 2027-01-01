@@ -38,6 +38,8 @@ pub struct Hint {
     pub spots: Vec<Vec3>,
     /// The player is inside it now.
     pub inside: bool,
+    /// Where it comes in the level, in the order the scripts tell it.
+    pub order: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

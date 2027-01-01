@@ -940,6 +940,10 @@ It is refused while a `player.goto` drive or a `superbounce.verify`
 batch holds `player.0`, and `player.goto` is refused while it plays.
 Without the pad tap it is `UNAVAILABLE`.
 
+`player.bot_status {player?}` gives the same answer and needs no control: read
+it to see what a bot is after while a play check or another agent holds the
+game.
+
 The `player.bot` setting does the same from the start of a run, so a
 lab run can begin with it on: `h2 play --set player.bot=true`
 (default difficulty and style). Turning the setting off hands the seat

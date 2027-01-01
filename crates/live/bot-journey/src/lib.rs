@@ -163,6 +163,9 @@ pub struct Report {
     pub steps: Vec<Step>,
 }
 
+/// What a script's place is worth that comes before the last one passed: less
+/// than new ground.
+const LEFT: f32 = 30.0;
 /// Dying this often on the way to a script's place, it stays away.
 const DEATHS: u32 = 3;
 
@@ -231,8 +234,12 @@ pub struct Journey {
     /// Ground it could not get onto, and doors that stopped it.
     walls: HashSet<u32>,
     barred: HashSet<String>,
-    /// The places the scripts waited at in the last tick.
-    asked: HashSet<String>,
+    /// The places the scripts waited at in the last tick, in the level's
+    /// order, and the last of those a script went on from.
+    asked: HashMap<String, Option<u32>>,
+    passed: Option<u32>,
+    /// The structures it has been in.
+    been: HashSet<i32>,
     think_at: u32,
     tries: BTreeMap<Key, Tries>,
     aim: Option<Aim>,
@@ -296,7 +303,9 @@ impl Journey {
             opened: HashSet::new(),
             walls: HashSet::new(),
             barred: HashSet::new(),
-            asked: HashSet::new(),
+            asked: HashMap::new(),
+            passed: None,
+            been: HashSet::new(),
             think_at: 0,
             tries: BTreeMap::new(),
             aim: None,
@@ -343,6 +352,8 @@ impl Journey {
             self.end(Outcome::Dropped);
             self.afresh();
             self.tries.clear();
+            self.asked.clear();
+            self.passed = None;
         }
         self.tick = Some(s.tick);
         self.look(s, ground);
@@ -438,9 +449,12 @@ impl Journey {
                 // New ground may be open: every aim that failed is worth another try.
                 self.afresh();
             }
-            news |=
-                opened || b.bsp != marks.bsp || b.save != marks.save || marks.enemies < b.enemies;
+            // To and fro between two structures is getting nowhere, and the
+            // enemies of one are not in the other.
+            let fewer = b.bsp == marks.bsp && marks.enemies < b.enemies;
+            news |= opened || b.save != marks.save || fewer;
         }
+        news |= self.been.insert(s.bsp);
         for wait in &s.waits {
             news |= self.waits.insert(wait.clone());
         }
@@ -469,9 +483,13 @@ impl Journey {
     /// what came of the place before no longer counts, and searching the
     /// ground or standing at a door can wait.
     fn listen(&mut self, s: &Sight) {
-        let now: HashSet<String> = s.hints.iter().map(|h| h.name.clone()).collect();
+        let now: HashMap<String, Option<u32>> = s.hints.iter().map(|h| (h.name.clone(), h.order)).collect();
+        let gone = self.asked.iter().filter(|(name, _)| !now.contains_key(*name));
+        if let Some(order) = gone.filter_map(|(_, order)| *order).max() {
+            self.passed = Some(order);
+        }
         let mut new = false;
-        for name in now.difference(&self.asked) {
+        for name in now.keys().filter(|name| !self.asked.contains_key(*name)) {
             new = true;
             if let Some(tries) = self.tries.get_mut(&Key(Kind::Hint, name.clone())) {
                 tries.failed = 0;
@@ -665,7 +683,10 @@ impl Journey {
         if self.hints {
             for h in s.hints.iter().filter(|h| !self.kills(&h.name)) {
                 let at = reach.best(ground, &h.spots, h.at).unwrap_or(h.at);
-                offer(Kind::Hint, &h.name, at, 80.0, true);
+                // One the level has gone on without: a script may wait there
+                // to the end.
+                let left = h.order.is_some_and(|order| self.passed.is_some_and(|passed| order < passed));
+                offer(Kind::Hint, &h.name, at, if left { LEFT } else { 80.0 }, true);
             }
         }
         for t in &s.switches {

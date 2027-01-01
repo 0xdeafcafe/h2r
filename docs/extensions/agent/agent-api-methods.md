@@ -149,6 +149,7 @@ connection to hold `session.claim`.
 | `player.goto`, `player.goto_cancel` | act | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.goto_status` | read | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.bot` | act | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
+| `player.bot_status` | read | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
 | `campaign.route` | read | [`campaign.route`](agent-api-sim.md#campaignroute-the-levels-waypoints) |
 | `campaign.waits` | read | [`campaign.waits`](agent-api-sim.md#campaignwaits) |
 | `campaign.checkpoint` | read | [`campaign.checkpoint`](agent-api-sim.md#campaigncheckpoint) |
