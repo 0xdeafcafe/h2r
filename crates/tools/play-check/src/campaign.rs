@@ -29,6 +29,11 @@ const GOD_LOOKS: u64 = 40;
 const NOBODY: u64 = 80;
 /// This near a trigger's middle the player has been there.
 const THERE: f64 = 4.0;
+/// The script a converted Halo 3 level watches its zone boxes with. Their
+/// middles are often in the air, and no mission waits for them.
+const ZONES: &str = "h3_zone_volumes";
+/// How far below a trigger's middle its ground is looked for.
+const GROUND: f64 = 12.0;
 
 /// A place the scripts test for the player, as `campaign.route` orders them.
 #[derive(Clone, Debug)]
@@ -46,6 +51,8 @@ struct Watch {
     been: BTreeSet<usize>,
     /// The furthest stop reached or moved to.
     next: usize,
+    /// The stops a rescue has moved the player to.
+    moved: BTreeSet<usize>,
     rescues: usize,
     restarts: usize,
     crashes: usize,
@@ -199,7 +206,7 @@ fn play<E>(
         }
         if let Some(from) = resume.take() {
             w.rescues += 1;
-            move_on(run, w, from);
+            move_on(run, w, from, "");
             continue;
         }
         if let Some(stuck) = w.report.stuck.clone()
@@ -207,7 +214,7 @@ fn play<E>(
         {
             stuck_at = Some(stuck.tick);
             write_stuck(run, w, &stuck)?;
-            if w.rescues == RESCUES || !move_on(run, w, w.next) {
+            if w.rescues == RESCUES || !move_on(run, w, w.next, &stuck.why) {
                 return Ok(Ok(End::Unfinished(stuck.why)));
             }
             w.rescues += 1;
@@ -308,20 +315,64 @@ fn mark(w: &mut Watch, position: Option<[f64; 3]>) {
 }
 
 /// Puts the player at the first stop from `from` on that takes one.
-fn move_on<E>(run: &mut Checks<'_, E>, w: &mut Watch, from: usize) -> bool {
-    for i in from..w.stops.len() {
-        if w.been.contains(&i) {
-            continue;
-        }
-        let at = w.stops[i].at;
-        w.next = i + 1;
+///
+/// The stop the Clanker said it was after comes first, then those further on
+/// that a script waits for, then the rest in order. One with ground under it
+/// goes before one with none: the player would fall out of the level there.
+fn move_on<E>(run: &mut Checks<'_, E>, w: &mut Watch, from: usize, why: &str) -> bool {
+    let waited = waited(run);
+    let mut ways: Vec<usize> = (0..w.stops.len())
+        .filter(|i| !w.been.contains(i) && !w.moved.contains(i) && w.stops[*i].script != ZONES)
+        .filter(|i| *i >= from || names(why, &w.stops[*i].name))
+        .collect();
+    ways.sort_by_key(|&i| {
+        let stop = &w.stops[i];
+        (!names(why, &stop.name), !waited.contains(&stop.index), i)
+    });
+    let grounds: Vec<_> = ways.iter().map(|&i| (i, ground(run, w.stops[i].at))).collect();
+    let sure = grounds.iter().filter_map(|&(i, at)| Some((i, at?)));
+    let unsure = grounds.iter().filter(|(_, at)| at.is_none()).map(|&(i, _)| (i, w.stops[i].at));
+    for (i, at) in sure.chain(unsure) {
         for exact in [false, true] {
             if run.call("sim.state.set", json!({"player":"player.0","pos":at,"exact":exact})).is_ok() {
+                w.moved.insert(i);
+                w.next = w.next.max(i + 1);
                 return true;
             }
         }
     }
     false
+}
+
+/// Whether `why` names `stop` as a word of its own.
+fn names(why: &str, stop: &str) -> bool {
+    why.split(|c: char| c.is_whitespace() || c == ',')
+        .any(|word| word.trim_end_matches('.') == stop)
+}
+
+/// The triggers a script waits for now, by scenario index.
+fn waited<E>(run: &mut Checks<'_, E>) -> BTreeSet<u64> {
+    let Ok(reply) = run.call("campaign.waits", json!({})) else { return BTreeSet::new() };
+    let waits = reply["waits"].as_array().into_iter().flatten();
+    waits
+        .filter(|w| w["rest"] == "sleep_until")
+        .flat_map(|w| w["triggers"].as_array().into_iter().flatten())
+        .filter_map(Value::as_u64)
+        .collect()
+}
+
+/// Ground to stand on under `at`, or close beside it.
+fn ground<E>(run: &mut Checks<'_, E>, [x, y, z]: [f64; 3]) -> Option<[f64; 3]> {
+    let beside = [[0.0, 0.0], [2.0, 0.0], [-2.0, 0.0], [0.0, 2.0], [0.0, -2.0]];
+    beside.into_iter().find_map(|[dx, dy]| {
+        let start = [x + dx, y + dy, z + 0.3];
+        let hit = run
+            .call("collision.trace", json!({"start":start,"delta":[0.0, 0.0, -GROUND],"flags":13}))
+            .ok()?;
+        let flat = hit["plane"][2].as_f64().is_some_and(|up| up >= 0.7);
+        let [x, y, z] = flat.then(|| point(&hit["position"])).flatten()?;
+        Some([x, y, z + 0.05])
+    })
 }
 
 /// An id that stays the same from run to run for the same place.

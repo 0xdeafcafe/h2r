@@ -25,6 +25,7 @@ struct Game1 {
     calls: Vec<(String, Value)>,
     pictures: Vec<String>,
     restarts: usize,
+    zones: bool,
 }
 
 impl Game1 {
@@ -36,6 +37,7 @@ impl Game1 {
             calls: Vec::new(),
             pictures: Vec::new(),
             restarts: 0,
+            zones: false,
         }
     }
 
@@ -95,6 +97,21 @@ impl Connection for Game1 {
                 let Look::Play(at, _) = &self.now else { return Ok(json!({"objects":[]})) };
                 json!({"objects":[{"id":"player.0","local_user":0,"unit":"e0000001","pos":at}]})
             }
+            // There is no ground further out than 100.
+            "collision.trace" => {
+                let at = &params["start"];
+                match at[0].as_f64() < Some(100.0) {
+                    true => json!({"position":[at[0],at[1],-0.05],"plane":[0.0,0.0,1.0,0.0]}),
+                    false => json!({"position":null,"plane":null}),
+                }
+            }
+            "campaign.route" if self.zones => json!({"route":[
+                {"trigger":"hall","index":3,"centre":[10.0,0.0,0.0],"script":"mission"},
+                {"trigger":"#7","index":7,"centre":[30.0,0.0,0.0],"script":"h3_zone_volumes"},
+                {"trigger":"cliff","index":9,"centre":[200.0,0.0,0.0],"script":"mission"},
+                {"trigger":"camp","index":11,"centre":[40.0,0.0,0.0],"script":"mission"},
+                {"trigger":"bridge","index":5,"centre":[50.0,0.0,0.0],"script":"mission"},
+            ]}),
             "campaign.route" => json!({"route":[
                 {"trigger":"hall","index":3,"centre":[10.0,0.0,0.0],"script":"mission"},
                 {"trigger":"bridge","index":5,"centre":[50.0,0.0,0.0],"script":"mission"},
@@ -179,6 +196,22 @@ fn a_stuck_clanker_is_written_down_and_moved_on_and_that_counts() {
     let end = &rows["campaign.end"];
     assert_eq!(end.status, Status::Failed);
     assert!(end.message.contains("with 1 rescue"), "{}", end.message);
+}
+
+#[test]
+fn a_rescue_goes_where_the_mission_waits_and_there_is_ground() {
+    let stuck = |why| Look::Play([20.0, 0.0, 0.0], Some(why));
+    for (why, x) in [("door 1 stays shut.", 50.0), ("I found no way to camp.", 40.0), ("I found no way to cliff.", 50.0)] {
+        let mut looks = walk(0.0, 10.0);
+        looks.push(stuck(why));
+        looks.push(Look::Next);
+        let mut game = Game1::new(looks);
+        game.zones = true;
+        game.play(true);
+        let moved = game.sent("sim.state.set");
+        assert_eq!(moved.len(), 1, "{why}");
+        assert_eq!(moved[0]["pos"], json!([x, 0.0, 0.0]), "{why}");
+    }
 }
 
 #[test]

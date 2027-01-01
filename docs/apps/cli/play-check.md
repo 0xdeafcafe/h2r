@@ -73,8 +73,10 @@ level.
 | `campaign.script_fault.<script>` | the script machine stopped a script |
 | `campaign.scene.<script>` | a cutscene never ended, ran a different length from its script, played no sound where the script starts one, or left the player without control, the camera held or the screen faded out |
 
-Once the Clanker says it is stuck the check moves the player to the next
-trigger. That is a rescue. After a crash the game starts again, skips the
+Once the Clanker says it is stuck the check moves the player on. That is a
+rescue. It picks the trigger the Clanker was after, then one further on that
+a script waits for, then the next, and a trigger with ground under it goes
+before one with none. A Halo 3 level's zone boxes are never picked. After a crash the game starts again, skips the
 opening and goes on from the next trigger. `--no-hints` keeps from the
 Clanker where the scripts wait.
 
