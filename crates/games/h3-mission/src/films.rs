@@ -43,6 +43,8 @@ const USUAL_LENS: f32 = 70.0;
 const ANCHOR: &str = r"objects\cinematics\cinematic_anchor\cinematic_anchor";
 /// Where the unique numbers of a film's placements begin.
 const FIRST_UNIQUE: usize = 0xe000;
+/// Where a scenery placement names the look it has. A film's actors have one.
+const LOOK: u32 = 0x34;
 /// Halo 3's bit for an object only a script makes.
 const NOT_PLACED: u32 = 1;
 
@@ -77,12 +79,12 @@ pub struct Films {
     pub cast: BTreeMap<Role, Cast>,
     pub sounds: BTreeMap<u32, Sound>,
     pub effects: BTreeMap<u32, String>,
-    stage: Stage,
+    pub(crate) stage: Stage,
 }
 
 /// What the scenario holds for the films, and when it comes and goes.
 #[derive(Clone, Debug, Default)]
-struct Stage {
+pub(crate) struct Stage {
     /// Each actor's object name.
     actors: BTreeMap<Role, String>,
     /// The name of the anchor that stands on a flag.
@@ -245,6 +247,7 @@ impl Set {
         let unique = (FIRST_UNIQUE + n) as u32;
         let mut placed = object_placement(place, slot, unique, object_type::SCENERY, SCENERY_PLACEMENT);
         placed.put_u16(2, self.names.len() as u16);
+        placed.string_id(LOOK, "default");
         let mut row = Block::zeroed(at::OBJECT_NAMES.1);
         name32(&mut row, 0, &name);
         row.put_u16(0x20, u16::from(object_type::SCENERY)).put_u16(0x22, self.placed.len() as u16);

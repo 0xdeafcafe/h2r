@@ -1,6 +1,6 @@
 # Halo 3 missions, translated whole
 
-Status: Partly built. Scripts, squads, zones, points, AI objectives, vignettes and lines are translated.
+Status: Partly built. Scripts, squads, zones, points, AI objectives, vignettes, lines and films are translated. No film has been watched in the game.
 Code: `crates/games/h3-mission`. The import calls it from `crates/games/h3-import/src/h3_store_mission.rs`.
 Tests: `crates/games/h3-mission/src/tests.rs`; `tests/disc.rs` beside it reads the discs.
 Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
@@ -32,7 +32,8 @@ No mission text is in the repository. The rules name builtins; the scripts come 
 | A statement that does nothing is left out, then a script of none, then the calls of it | A mission has more syntax than Halo 2's 65,535 slots, most of it films and the developers' own text |
 | Past the slots all the same, a part that is written again takes the slots of the first (`compiler/share.rs`) | "Halo" would need 93,889. The interpreter only reads a slot, so many callers can stand in one |
 | A wait on a stub alone passes, or sleeps its timeout. In an `and` or `or` the stub is left out | It could never end |
-| A film's scripts keep no pause and no fade | They end at once, and the script around them gives the player back |
+| Past them still, what goes is the scripts nothing runs, then the vignettes, then the films (`LeftOut`) | The mission can be played without any of them |
+| A film that is not played keeps no pause and no fade | Its scripts end at once, and the script around them gives the player back |
 | `(sleep n)` below zero is `sleep_forever` | Halo 2 takes it for no pause |
 | A script that takes arguments is written where it is called | Halo 2's take none |
 | A startup script first waits for a player | It asks how many there are on its first tick |
@@ -137,7 +138,7 @@ The third, the tether, says the actor is still in scene `S`. One who died, was c
 
 Settings are followed through a script as it is written: one set in a branch counts as set after it. Of several calls to an actor in one tick only the last is run, with all that is set by then.
 
-All scenes together hold 12 actors. A mission whose scripts do not fit with the scenes in them is compiled without, and the losses say so.
+All scenes together hold 12 actors. A mission whose scripts do not fit with the scenes in them, and without the scripts nothing runs, is compiled without the scenes. The losses say so.
 
 ## Lines
 
@@ -182,13 +183,57 @@ A take is mono Xbox ADPCM at 44,100 Hz, 24.8 KB a second, and is in the level on
 | `110_hc` | 62 | 204 | 7.2 |
 | `120_halo` | 74 | 181 | 4.3 |
 
+## Films
+
+Halo 3 keeps a film as data: a `cine` tag lists its scenes, and each scene's `cisc` tag lists who is in it and its shots. A shot has a camera for every tick, and its lines, music and effects. The mission's scripts say when each thing happens and name all of it by its place in the tags. `h3_map::campaign::films` reads both.
+
+Halo 2's own films are a camera animation and the actors' animations, played from one anchor. The import makes the same tags of Halo 3's data (`h3_convert::films`), and `films.rs` says each script call in Halo 2's words.
+
+```
+cine ─▶ cisc ─┬─ shots' cameras ─▶ one jmad a film, a clip a shot ──┐
+              ├─ objects ────────▶ scen + hlmt, one a look ─────────┼─▶ scenario: a name and a placement
+              └─ their graphs ───▶ jmad on the model's bones ───────┘   each, made only by a script
+mission's scripts ───────────────────────────────────────────────────▶ Halo 2's film calls
+```
+
+An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so it needs no mind and no physics, and a body only a film has converts like any other. One who is in many scenes has one object name.
+
+| Halo 3 | Here |
+|---|---|
+| `camera_set_cinematic_scene` | `camera_set_animation_relative` on the shot's clip, from the scene's flag |
+| The shot's lens | `camera_set_field_of_view` at the first tick's angle, then straight to the last tick's over the shot. A lens that strays more than 2 degrees from that is a loss |
+| `cinematic_scripting_create_and_animate_cinematic_object` | `object_create_anew` in the first shot the actor is in, and `scenery_animation_start_relative` from the anchor in each |
+| The anchor | Halo 3's own anchor object, made at the scene's flag with the first actor |
+| `cinematic_object_get*` | the actor's object name |
+| `object_hide` | once. An actor who is hidden already, or not there yet, is left alone, and one who plays again is shown |
+| `cinematic_scripting_start_dialogue` | `sound_impulse_start` from the actor, and his words by `cinematic_subtitle` |
+| `cinematic_scripting_start_music` | the sound or the loop from everywhere, or its end |
+| `cinematic_scripting_start_effect` | `effect_new_on_object_marker` on the actor the data names |
+| `cinematic_scripting_fade_out`, `cinematic_show_letterbox_immediate` | `fade_out`, `cinematic_show_letterbox` |
+| `cinematic_destroy` | Halo 2's usual lens again, 70 degrees |
+| Waits, `fade_in`, `object_set_function_variable`, `cinematic_start` and `cinematic_stop` | the same calls |
+
+### What a film leaves out
+
+| Part | State |
+|---|---|
+| Its own lights, clip planes, exposure and depth of field | left out, counted by name |
+| The lips | do not move: scenery has none |
+| What an actor wears or holds by his look, and the player's own colours | left off. A weapon the film lists as an actor is there |
+| A zone set only a film at the end of the mission loads | not converted, so the film is played before whatever is loaded |
+| An effect on no actor, and Cortana's effects on the screen | left out |
+| An actor the game itself brings, or whose model does not convert | missing, and named |
+| A film the reader or the compiler refuses | skipped, and named |
+
+`cargo run -p h3-map --example h3_films -- DISC.iso 010_jungle` prints each scene's anchor, first camera, lens, actors and shot lengths.
+
 ## What is not translated
 
 | Part | State |
 |---|---|
 | Gestures (`vs_action`, `cs_action`), stowing and drawing a weapon, walking, a secondary trigger, activities | stubs: Halo 2's command scripts have none of them |
 | An animation played from a point | played where the actor stands |
-| Films | skipped, with the lines said in them |
+| Films | see [what a film leaves out](#what-a-film-leaves-out) |
 | Lines | the actor's lips do not move with them, and he does not turn to whom he speaks |
 | Equipment, postures, training text, scoring | left out, counted by name |
 
