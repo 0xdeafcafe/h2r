@@ -1312,13 +1312,6 @@ static LOADED: Mutex<Loaded> = Mutex::new(Loaded {
     part: 0,
 });
 
-fn current_load(map: &str, generation: u64) -> bool {
-    LOADED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .accepts(map, generation)
-}
-
 /// The structure `map` runs now, while that load of it is the current one.
 fn current_part(map: &str, generation: u64) -> Option<usize> {
     let l = LOADED.lock().unwrap_or_else(|e| e.into_inner());
