@@ -2066,6 +2066,9 @@ impl Mind {
         bodies: &[Vec3],
     ) -> Option<Walk> {
         self.navigated = true;
+        if let Some(walk) = self.hop_out(at, goal, map, pad) {
+            return Some(walk);
+        }
         // Orders on freshly published terrain can lie far outside the
         // map's baked mesh. Never substitute a straight walk on failure.
         // Once the live mesh (`crate::live_nav`) holds both ends, the map's
@@ -2223,6 +2226,23 @@ impl Mind {
             },
             face: dir,
         })
+    }
+
+    /// Held off the walking map, where every safe step is refused: a hop to
+    /// any side with ground beside it ([`crate::stuck::trap`]).
+    fn hop_out(&mut self, at: Vec3, goal: Vec3, map: Option<&MapData>, pad: &mut HostPadState) -> Option<Walk> {
+        let m = map?;
+        if self.follower.as_ref().is_some_and(Follower::committed) {
+            return None;
+        }
+        let hop = self.stuck.trap.step(at, goal, |d| {
+            let beside = [at[0] + d[0] * 1.5, at[1] + d[1] * 1.5, at[2]];
+            m.nav.nearest(beside, 1.0, 1.5, 2.5).is_some()
+        })?;
+        self.follower = None;
+        pad.buttons.set(CROUCH, false);
+        pad.buttons.set(JUMP, hop.jump);
+        Some(Walk::straight(hop.dir))
     }
 
     /// `d` mirrored across the line of `axis` (its forward part kept, its

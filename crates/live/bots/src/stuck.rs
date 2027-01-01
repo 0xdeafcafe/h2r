@@ -23,8 +23,12 @@
 //! not after another full escalation; the spot just ahead of the bot
 //! ([`BLOCK_AHEAD`]), where it could not get past, is blacklisted with the
 //! waypoint so the new way avoids it if one can.
+//!
+//! Off the walking map none of that may move it: [`trap`] hops out.
 
 use crate::brain::Vec3;
+
+pub mod trap;
 
 /// Ticks without progress per escalation step (two thirds of a second).
 pub const WINDOW: u32 = 20;
@@ -108,6 +112,8 @@ pub struct Stuck {
     /// The level it last got free at, and when: stuck again within
     /// [`RELAPSE_TICKS`] carries on from there.
     relapse: Option<(Level, u32)>,
+    /// Held in one place whatever it tries.
+    pub trap: trap::Trap,
     /// How many times it has had to repath (for logs and tests).
     pub repaths: u32,
 }
