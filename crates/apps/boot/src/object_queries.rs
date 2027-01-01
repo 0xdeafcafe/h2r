@@ -12,6 +12,7 @@ use runtime::{
     CpuAbi, Dispatch, Guest, GuestFault, TransferAbi,
     guest::{Access, FaultReason},
 };
+use sim_objects::object_names;
 use xbe::Xbe;
 
 pub(crate) const FEATURE: &str = "host:object-query";
@@ -449,7 +450,19 @@ fn set_cinematic_lod(cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
 }
 
 /// `0x0bf050`, `edx` an object and `cx` a name: claim the name if free.
+/// The original writes a name past the table over what comes after it; here
+/// the object stays unnamed.
 fn name_list_add(cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
+    if object_names::index(cpu.ecx as i16).is_none() {
+        logging::log_once!(
+            error,
+            target: "objects",
+            "object name {} has no place: this game holds {}",
+            cpu.ecx as i16,
+            object_names::limit()
+        );
+        return mem.ret(cpu, 0);
+    }
     push(cpu, mem, cpu.esi)?;
     cpu.esi = mem.u32(OBJECTS)?;
     cpu.esi = mem.u32(cpu.esi.wrapping_add(0x44))?;

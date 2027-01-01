@@ -16,6 +16,7 @@ use ir::interp::{Cpu, X87};
 use ir::x87::{GUEST_CS, GUEST_DS};
 use runtime::events::ShimEvent;
 use runtime::{CpuAbi, Dispatch, Event, ExecCtx, Guest, GuestFault, TransferAbi};
+use sim_objects::object_names;
 use xbe::Xbe;
 
 #[cfg(test)]
@@ -542,8 +543,8 @@ fn name_to_list(cpu: &mut CpuAbi, mem: &mut Guest, pc: u32) -> Exit {
             if (cpu.ecx as u16 as i16) < 0 {
                 return Ok(mem.ret(cpu, 4)?);
             }
-            cmp16(cpu, cpu.ecx, 0x280);
-            if cpu.ecx as u16 as i16 >= 0x280 {
+            cmp16(cpu, cpu.ecx, object_names::limit());
+            if object_names::index(cpu.ecx as i16).is_none() {
                 return Ok(mem.ret(cpu, 4)?);
             }
             cpu.edx = mem.u32(NAMES)?;
@@ -938,8 +939,8 @@ fn object_create_anew(cpu: &mut CpuAbi, mem: &mut Guest, pc: u32) -> Exit {
             if (cpu.esi as u16 as i16) < 0 {
                 return create_again(cpu, mem);
             }
-            cmp16(cpu, cpu.esi, 0x280);
-            if cpu.esi as u16 as i16 >= 0x280 {
+            cmp16(cpu, cpu.esi, object_names::limit());
+            if object_names::index(cpu.esi as i16).is_none() {
                 return create_again(cpu, mem);
             }
             cpu.ecx = mem.u32(NAMES)?;
@@ -986,8 +987,8 @@ fn object_destroy(cpu: &mut CpuAbi, mem: &mut Guest, pc: u32) -> Exit {
             if (cpu.eax as u16 as i16) < 0 {
                 return Ok(mem.ret(cpu, 4)?);
             }
-            cmp16(cpu, cpu.eax, 0x280);
-            if cpu.eax as u16 as i16 >= 0x280 {
+            cmp16(cpu, cpu.eax, object_names::limit());
+            if object_names::index(cpu.eax as i16).is_none() {
                 return Ok(mem.ret(cpu, 4)?);
             }
             cpu.ecx = mem.u32(NAMES)?;
@@ -1998,7 +1999,8 @@ pub(crate) fn install(dispatch: &mut Dispatch, x: &Xbe<'_>, roots: &[Root]) -> R
         let site = &SITES[index];
         ensure!(
             dispatch.override_name(entry).is_none()
-                && !site.resumes.iter().any(|&pc| dispatch.resume_claimed(pc)),
+                && (dispatch.has_generated(entry)
+                    || !site.resumes.iter().any(|&pc| dispatch.resume_claimed(pc))),
             "duplicate script runtime method or resume at {entry:#x}"
         );
         ensure!(

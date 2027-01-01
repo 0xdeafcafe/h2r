@@ -18,10 +18,11 @@
 //!
 //! A raised pool differs in four numbers (the array's count, the heap's
 //! bytes and the two cluster reference arrays' counts) and takes its visit
-//! marks from the block after everything else ([`Storage::marks`]). It is
-//! refused, a gap logged once, and the pool stays at retail's size, when the
-//! block's free bytes cannot hold it ([`arena_bytes`]) or its marks would not
-//! install ([`marks::check`]).
+//! marks from the block after everything else ([`Storage::marks`]). The
+//! handle table is sized by [`ObjectLimits::names`] alone. Limits past
+//! retail's are refused, a gap logged once, and everything stays at retail's
+//! size, when the block's free bytes cannot hold them ([`arena_bytes`]) or a
+//! raised pool's marks would not install ([`marks::check`]).
 //!
 //! | Step | Retail | Plan |
 //! |---|---|---|
@@ -32,7 +33,7 @@
 //! | the body heap | `game_state_pool_new(name 453224)`, `eax` `0x100000` at `0xb67f5` | [`Operations::heap`] |
 //! | the phase state | `0x84` bytes bumped inline, cleared, at `[4de2f4]`; `[4de2f0]` byte 0 | [`Operations::take`] |
 //! | the marks' words | `0x802` dwords from `0x4de2f8` cleared | none |
-//! | the handle table | `0xa00` bytes bumped inline, at `[4de2d0]` | [`Operations::take`] |
+//! | the handle table | `0xa00` bytes (640 names) bumped inline, at `[4de2d0]` | [`Operations::take`] of [`handle_table_bytes`] |
 //! | the cluster tables | `1cabc0(4de2e0, 453210, 14)`, `1cabc0(4de2d4, 4531f8, 14)`: `0x800` bytes of heads, then two data arrays | [`cluster_tables`] through [`Operations::cluster`] (`guest_layout::game_state::cluster`) |
 //!
 //! `1cabc0`'s `mov ebx, 0x800` (`0x1cabdb`) sizes both its heads block and
@@ -178,15 +179,14 @@ const COLLIDEABLE_NAME: u32 = 0x0045_3210;
 pub const OTHER_NAME: u32 = 0x0045_31f8;
 /// The array's element.
 const HEADER_BYTES: u32 = 0xc;
-/// Fixed-size pieces: the phase state and the handle table.
+/// The phase state, of fixed size.
 const PHASE_BYTES: u32 = 0x84;
-const HANDLE_TABLE_BYTES: u32 = 0xa00;
 
-/// Why a raised pool stays at retail's size.
+/// Why limits past retail's were refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The game-state block's free bytes (`size - used - top`) are fewer
-    /// than the pool takes.
+    /// than the storage takes.
     NoRoom { needed: u32, free: i64 },
     /// The marks at the block's cursor would not install.
     Marks(marks::Refusal),
@@ -196,7 +196,7 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refusal::NoRoom { needed, free } => {
-                write!(f, "the game-state block has {free:#x} bytes free and the pool takes {needed:#x}")
+                write!(f, "the game-state block has {free:#x} bytes free and the objects take {needed:#x}")
             }
             Refusal::Marks(r) => write!(f, "its marks would not install ({r:?})"),
         }
@@ -240,6 +240,11 @@ fn table_bytes(table: &cluster::Table) -> u32 {
     cluster::HEADS_BYTES + cluster::List::BOTH.iter().map(|list| game_state::named_array_bytes(table.count as i32, list.element(table) as i32)).sum::<u32>()
 }
 
+/// The handle table: one handle per object name.
+pub fn handle_table_bytes(limits: &ObjectLimits) -> u32 {
+    4 * limits.names
+}
+
 /// What a raised pool takes beyond retail's slots: the visit marks.
 fn marks_bytes(limits: &ObjectLimits) -> u32 {
     if limits.slots > ObjectLimits::RETAIL.slots { 4 * limits.slots } else { 0 }
@@ -252,7 +257,7 @@ pub fn arena_bytes(limits: &ObjectLimits) -> u32 {
     objects_array(limits).bytes()
         + heap_bytes(limits)
         + PHASE_BYTES
-        + HANDLE_TABLE_BYTES
+        + handle_table_bytes(limits)
         + cluster_tables(limits).iter().map(table_bytes).sum::<u32>()
         + marks_bytes(limits)
 }
@@ -266,8 +271,8 @@ fn raised_marks<H: Operations>(h: &H, limits: &ObjectLimits) -> Marks {
     Marks::sized(at, limits)
 }
 
-/// Whether the game-state block holds a pool at `limits`, read before the
-/// array is made (after the initialisers' own takes).
+/// Whether the game-state block holds the storage at `limits`, read before
+/// the array is made (after the initialisers' own takes).
 pub fn check_room<H: Operations>(h: &H, limits: &ObjectLimits) -> Result<(), Refusal> {
     let used = h.word(global::GAME_STATE_USED.base);
     let top = h.word(global::GAME_STATE_TOP.base);
@@ -275,6 +280,9 @@ pub fn check_room<H: Operations>(h: &H, limits: &ObjectLimits) -> Result<(), Ref
     let needed = arena_bytes(limits);
     if i64::from(needed) > free {
         return Err(Refusal::NoRoom { needed, free });
+    }
+    if marks_bytes(limits) == 0 {
+        return Ok(());
     }
     marks::check(&raised_marks(h, limits)).map_err(Refusal::Marks)
 }
@@ -303,7 +311,7 @@ async fn make<H: Operations>(h: &mut H, state: &StateArray) {
     h.set_word(state.global, array);
 }
 
-/// `b67c0 ()`; `ret`, with the pool at `asked`.
+/// `b67c0 ()`; `ret`, with the storage at `asked`.
 pub async fn initialize<H: Operations>(h: &mut H, asked: &ObjectLimits) -> Storage {
     states(h).await;
     h.initialise(Initialiser::Types).await;
@@ -312,7 +320,7 @@ pub async fn initialize<H: Operations>(h: &mut H, asked: &ObjectLimits) -> Stora
     if limits != ObjectLimits::RETAIL
         && let Err(why) = check_room(h, &limits)
     {
-        logging::gap!((), "objects initialize b67c0: {why}; the pool stays at 2,048 slots and a 1 MiB heap");
+        logging::gap!((), "objects initialize b67c0: {why}; the game keeps 2,048 objects in 1 MiB and 640 object names");
         limits = ObjectLimits::RETAIL;
     }
     let array = h.array(objects_array(&limits)).await;
@@ -326,7 +334,7 @@ pub async fn initialize<H: Operations>(h: &mut H, asked: &ObjectLimits) -> Stora
     // generation and retail's 2,048 marks.
     clear(h, Marks::RETAIL.active, 0x802);
     h.set_word(global::OBJECT_PHASE_STATE.base, phase);
-    let handles = h.take(HANDLE_TABLE_BYTES);
+    let handles = h.take(handle_table_bytes(&limits));
     h.set_word(global::OBJECT_HANDLE_TABLE.base, handles);
     let mut eax = 0;
     for (which, table) in cluster_tables(&limits).into_iter().enumerate() {

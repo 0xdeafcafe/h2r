@@ -336,6 +336,7 @@ struct Call {
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
 fn object_state_matches_original_at_every_call_and_return() {
+    let _retail = sim_objects::object_names::at(sim_objects::limits::ObjectLimits::RETAIL.names);
     let image = crate::callback_abi::image();
     let mut code = image.original();
     let mut reached = BTreeSet::new();
@@ -493,4 +494,44 @@ fn scale_resume_traps_after_the_first_store() {
     assert_eq!((c.eip, c.esp), (0xb7701, SP));
     assert_eq!(m.u32(root + 0x1c).unwrap(), 2.0f32.to_bits());
     assert_eq!(m.u32(root + 0x10).unwrap(), 0x7f800001);
+}
+
+/// The last name of Halo 3's `120_halo` has its object found and given back.
+/// Both stop at the table's end, in a scenario with more names than that too.
+#[test]
+fn a_name_up_to_the_table_end_is_found_and_given_back() {
+    const TABLE_OF_NAMES: u32 = 0x630000;
+    const SCENARIO: u32 = 0x634000;
+    const LAST: u32 = 1351;
+    const PAST: u32 = 0x800;
+    let _ours = sim_objects::object_names::at(PAST);
+    let mut m = Guest::new();
+    m.map_zeroed(0x4de000, 0x1000, Permissions::RW).unwrap();
+    m.map_zeroed(0x4e0000, 0x1000, Permissions::RW).unwrap();
+    m.map_zeroed(START, END - START, Permissions::RW).unwrap();
+    m.map_zeroed(TABLE_OF_NAMES, 0x5000, Permissions::RW).unwrap();
+    for (a, v) in [
+        (NAMES, TABLE_OF_NAMES),
+        (TABLE_OF_NAMES + 4 * LAST, H),
+        (TABLE_OF_NAMES + 4 * PAST, H),
+        (0x4e0350, SCENARIO),
+        (SCENARIO + 0x48, PAST + 0x100),
+        (OBJECTS, TABLE),
+        (TABLE + 0x44, ENTRIES),
+        (ENTRIES + 20, OBJ),
+        (OBJ + 0xac, LAST),
+    ] {
+        m.set_u32(a, v).unwrap();
+    }
+    for (name, object) in [(LAST, H), (PAST, NONE), (0xffff, NONE)] {
+        let mut c = CpuAbi { eax: name, esp: SP, ..Default::default() };
+        queries::index_from_name(0xbb760, &mut c, &mut m).unwrap();
+        assert_eq!(c.eax, object, "{name}");
+    }
+    let mut c = CpuAbi { edi: H, esp: SP, ..Default::default() };
+    queries::delete_name(0xbf090, &mut c, &mut m).unwrap();
+    assert_eq!(c.esp, SP + 4);
+    assert_eq!(m.u32(OBJ + 0xac).unwrap(), 0xffff, "the object has no name");
+    assert_eq!(m.u32(TABLE_OF_NAMES + 4 * LAST).unwrap(), NONE);
+    assert_eq!(m.u32(TABLE_OF_NAMES + 4 * PAST).unwrap(), H, "past the table");
 }

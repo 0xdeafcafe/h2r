@@ -84,7 +84,7 @@ crate::globals! { GLOBALS;
     /// past 2,048 slots keeps its marks elsewhere (`sim_objects::marks`).
     OBJECT_MARKS @ 0x004d_e300; "docs/engine/sim-objects/object-update.md";
     /// The object handle table `b67c0` takes from the game-state block
-    /// (`0xa00` bytes, 640 words).
+    /// (retail's is `0xa00` bytes, 640 words; `sim_objects::object_names`).
     OBJECT_HANDLE_TABLE @ 0x004d_e2d0; "docs/engine/sim-objects/object-update.md";
     /// The objects' cluster tables `1cabc0` makes: `{heads, cluster
     /// references, reference clusters}`, the other list then the

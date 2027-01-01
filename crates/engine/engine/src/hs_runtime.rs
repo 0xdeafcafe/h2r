@@ -88,9 +88,9 @@ const THREADS_FLAG: u32 = 0x29;
 const SCENARIO_INDEX: u32 = 0x0046_86c0;
 /// The word beside the scripts-on byte, `-1` after a new map.
 const CURSOR: u32 = 0x004f_938c;
-/// The object name table (`0x000bb760`) and its bound.
+/// The object name table (`0x000bb760`), as long as
+/// [`sim_objects::object_names::limit`].
 const OBJECT_NAMES: u32 = 0x004d_e2d0;
-const OBJECT_NAME_LIMIT: i16 = 0x280;
 /// The object datum array; an object's address is the element's `+8`.
 const OBJECTS: u32 = 0x004e_0300;
 /// An object's type byte, and its flags word that globals mark.
@@ -1283,10 +1283,8 @@ impl Engine for GuestEngine<'_> {
         })
     }
     fn object_from_name(&mut self, name: i16) -> u32 {
-        if !(0..OBJECT_NAME_LIMIT).contains(&name) {
-            return u32::MAX;
-        }
-        self.at(|m| m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(name as u32 * 4)))
+        let Some(name) = sim_objects::object_names::index(name) else { return u32::MAX };
+        self.at(|m| m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(name * 4)))
     }
     fn object_list_new(&mut self, objects: &[u32]) -> u32 {
         self.at(|m| {

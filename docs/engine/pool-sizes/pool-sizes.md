@@ -27,6 +27,7 @@ reports it as `sizes`, and the editor reads it there.
 | Particle systems | 128 | 4,096 | |
 | Places particles come from | 256 | 4,096 | |
 | Lights | 350 | 5,600 | at most 128 are drawn from one list; the clusters' lists hold 2,048 entries |
+| Named objects | 640 | 2,048 | in the block. Halo 3's `120_halo` has 1,352 ([object-update.md](../sim-objects/object-update.md#object-names)) |
 | Objects | 2,048 | 2,048 | held |
 | Object memory | 1 MiB | 1 MiB | held |
 | Physics parts | 512 | 512 | held |
@@ -62,8 +63,7 @@ The region is `map::arena::POOLS`, the top of the reserved arena
 arena cursors stop below it, so levels keep all their tag memory. It is guest
 RAM, so a machine snapshot carries the pools and the list.
 
-The block keeps the original's allocation for each pool, so its layout and its
-size checksum stay the original's. Before the block is copied, `pack` writes
+The block keeps the original's allocation for each of these pools. Before the block is copied, `pack` writes
 the pools into those idle bytes, each as its header and its elements in use,
 compressed. After a block is put in place, `unpack` reads them back:
 
@@ -86,6 +86,21 @@ The original's join packs the whole block into 256 KiB (`0x862e0`), and the
 packed pools hardly shrink again. A join into a very full fight may not fit;
 it then fails as the original's does.
 
+## Inside the block
+
+The table of named objects is the one larger size in the block: 2,048 handles,
+`0x1600` bytes more than the original's, taken where the original takes its
+own. What the block holds is made at boot and is the same on every level, and
+[about 760,000 bytes stay free](notes/2027-01-01-game-state-block-room.md).
+Should the block ever have no room, the log says so and the table and all its
+readers keep to 640.
+
+It moves what follows it in the block and changes the block's size checksum
+(`[0x4e608c]`), which the original keeps in a save's header and compares
+(`0x124520`) before it reads the block. So a save made with another table is
+refused: one made at 640 does not load at 2,048, nor the other way round. No
+save is converted.
+
 ## Two machines, films and saves agree
 
 `fingerprint()` is one number for all the sizes. Each place compares it and
@@ -95,7 +110,7 @@ refuses in words:
 |---|---|---|
 | Co-op session | `Campaign::pools`, before the join | the lobby line and the log |
 | Co-op join in progress | the packed pools | the join fails, as for a state cut short; the log says why |
-| Save, checkpoint file | the packed pools | the restore fails; the log says why |
+| Save, checkpoint file | the block's size checksum, by the original; then the packed pools | the restore fails; for the packed pools the log says why |
 | Film | `simulation_abi()` holds the number | the film's reason in Theater |
 | Start point | the packed pools | the load's error; nothing is written |
 
@@ -123,12 +138,12 @@ export is held to `Row::original`.
 
 | Pool | What holds it |
 |---|---|
-| Objects, object memory | Both are in the block, whose free bytes nobody has measured, and `0x124700` hands out bytes past its end without a check. Outside, they need about 2.5 MiB more than the region has, the object memory's own state carried as well (it is not a datum array), and `data-salts`' and `lockstep`'s object pool readers, which expect it in the block |
+| Objects, object memory | Both are in the block, and no larger size is fitted to [its free room](notes/2027-01-01-game-state-block-room.md); `0x124700` hands out bytes past its end without a check. Outside, they need about 2.5 MiB more than the region has, the object memory's own state carried as well (it is not a datum array), and `data-salts`' and `lockstep`'s object pool readers, which expect it in the block |
 | Physics parts | No run has read how full it gets (`sim.pools`, `components`) |
 | Swarms, flocks, lines said, decals | No larger size is chosen |
 
-`sim.pools` on a heavy level answers both questions: `objects.game_state.least_free`
-and the marks of `components`.
+`sim.pools` on a heavy level answers for the physics parts: the marks of
+`components`.
 
 ## Not verified
 

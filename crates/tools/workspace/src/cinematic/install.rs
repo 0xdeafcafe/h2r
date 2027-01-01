@@ -61,8 +61,8 @@ const PALETTE: usize = 0x28;
 const NODE_DATA: u32 = 0x10;
 /// The most rows a 16-bit index reaches.
 const ROWS_MAX: usize = i16::MAX as usize;
-/// The most object names the game looks through (`0x000bb765`).
-const NAMES_MAX: usize = 640;
+/// The most object names the game looks through.
+const NAMES_MAX: usize = map::limits::Limits::ENGINE.object_names;
 
 /// A unit's name for the marker of its right hand.
 const RIGHT_HAND: u32 = 0x158;

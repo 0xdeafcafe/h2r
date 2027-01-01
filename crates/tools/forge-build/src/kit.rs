@@ -56,7 +56,7 @@ const EXTRA: &[Block] = &[
         name: "object_names",
         offset: layout::OBJECT_NAMES,
         stride: layout::OBJECT_NAME_STRIDE,
-        limit: 640,
+        limit: map::limits::Limits::ENGINE.object_names as u32,
         spare: Spare::Index(0x22),
     },
     Block {

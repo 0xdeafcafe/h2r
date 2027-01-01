@@ -365,7 +365,8 @@ for `--replaced`. The boot tests include guest-call roots and the image-specific
 ### Static initializers
 
 Boot checks each omitted callback before installing it. The CRT walks `0x461190..0x461810` at `0x2d1cee`. Full images
-run the originals.
+run the originals, except the
+[object name methods](../../engine/sim-objects/object-update.md#object-names).
 
 | Table callback | Native action | Code under `crates/apps/boot/src/` |
 |---|---|---|

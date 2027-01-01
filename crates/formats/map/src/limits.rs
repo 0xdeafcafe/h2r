@@ -82,6 +82,9 @@ pub struct Limits {
     /// gives each type before the scenario's own count raises it
     /// (`sim_objects::placement_respawn`).
     pub placements: [usize; OBJECT_TYPES],
+    /// Object names (`scnr+0x48`): one handle each in the table at
+    /// `[0x4de2d0]`, by name (`sim_objects::object_names`).
+    pub object_names: usize,
 }
 
 /// The most netgame equipment entries any [`Limits`] may hold: an object
@@ -119,17 +122,22 @@ impl Limits {
     /// netgame equipment entries (`mov ecx,0C8h; rep stosd`, `0x0015acf4`)
     /// and no loop over it checks the count. The placements are the table
     /// at `0x0044074c` (13 dwords, by type), which `0x000d5640` sums into
-    /// one mask of 5,176 bits without checking an index.
+    /// one mask of 5,176 bits without checking an index. The object name
+    /// table is 640 handles (`0xa00` bytes, `0x000b6881`), a bound every
+    /// reader repeats (`cmp ax,280h`, `0x000bb765`).
     pub const RETAIL: Limits = Limits {
         netgame_equipment: 100,
         placements: [128, 256, 128, 256, 0, 0, 2000, 400, 100, 500, 256, 1024, 128],
+        object_names: 640,
     };
 
     /// This engine: as many netgame equipment entries as an object's
-    /// index byte can name, and as many placements of each type as its
-    /// index can name ([`placement_max`]). A map with retail's counts
-    /// plays as on retail.
-    pub const ENGINE: Limits = Limits { netgame_equipment: NETGAME_EQUIPMENT_MAX, placements: engine_placements() };
+    /// index byte can name, as many placements of each type as its index
+    /// can name ([`placement_max`]), and 2,048 object names (Halo 3's
+    /// `120_halo` has 1,352). A map with retail's counts plays as on
+    /// retail.
+    pub const ENGINE: Limits =
+        Limits { netgame_equipment: NETGAME_EQUIPMENT_MAX, placements: engine_placements(), object_names: 2048 };
 
     /// Whether `index` names a netgame equipment entry the engine keeps
     /// state for.

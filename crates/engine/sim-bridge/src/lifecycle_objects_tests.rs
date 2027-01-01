@@ -220,6 +220,7 @@ fn run_case(name: &str, point: u32, run: fn(Cx) -> NativeFuture, valid: bool) {
 
 #[test]
 fn objects_new_map_matches_lifted() {
+    let _retail = sim_objects::object_names::at(sim_objects::limits::ObjectLimits::RETAIL.names);
     run_case("0xb69d0", addr::NEW_MAP, engine::lifecycle_objects::new_map, true);
 }
 

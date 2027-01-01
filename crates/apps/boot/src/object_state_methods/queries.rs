@@ -1,6 +1,7 @@
 //! Queries over object headers and their associated physics, attachment,
 //! color and name records.
 use super::*;
+use sim_objects::object_names;
 
 pub(super) fn valid(_: u32, c: &mut CpuAbi, m: &mut Guest) -> Step {
     let animation = m.u32(c.eax)?;
@@ -327,11 +328,10 @@ pub(super) fn closest_point(pc: u32, c: &mut CpuAbi, m: &mut Guest) -> Step {
 }
 
 pub(super) fn index_from_name(_: u32, c: &mut CpuAbi, m: &mut Guest) -> Step {
-    let index = c.eax as i16;
-    if (0..640).contains(&index) {
-        sub_flags(c, index as u32, 640, 16);
+    if let Some(index) = object_names::index(c.eax as i16) {
+        sub_flags(c, index, object_names::limit(), 16);
         c.ecx = m.u32(NAMES)?;
-        c.eax = m.u32(c.ecx.wrapping_add(index as u32 * 4))?;
+        c.eax = m.u32(c.ecx.wrapping_add(index * 4))?;
     } else {
         c.eax = NONE;
         logic_flags(c, NONE);
@@ -372,6 +372,9 @@ pub(super) fn delete_name(_: u32, c: &mut CpuAbi, m: &mut Guest) -> Step {
             c.edx = m.u32(NAMES)?;
             c.eax = 0;
             push(c, m, c.ebp)?;
+            // Retail walks as many names as the scenario has, past the
+            // table's end when it has more.
+            let names = object_names::limit();
             loop {
                 let slot = c.edx.wrapping_add(c.eax.wrapping_mul(4));
                 if m.u32(slot)? == c.edi {
@@ -381,7 +384,7 @@ pub(super) fn delete_name(_: u32, c: &mut CpuAbi, m: &mut Guest) -> Step {
                 c.ecx = c.ecx.wrapping_add(1);
                 c.eax = c.ecx as i16 as u32;
                 cmp(c, c.eax, c.ebp);
-                if (c.eax as i32) >= c.ebp as i32 {
+                if (c.eax as i32) >= c.ebp as i32 || c.eax == names {
                     break;
                 }
                 if c.ecx == 0x10000 {

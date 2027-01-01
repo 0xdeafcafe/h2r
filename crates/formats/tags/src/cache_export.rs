@@ -180,6 +180,11 @@ pub fn export(set: &mut TagSet, target: CacheTarget) -> Result<Report> {
             }
         });
     }
+    let names = block_count(set, map::scenario_layout::OBJECT_NAMES as usize).unwrap_or(0) as usize;
+    let most = target.limits().object_names;
+    if names > most {
+        report.refused.push(format!("the scenario has {names} object names; {} has a place for {most}", target.label()));
+    }
     Ok(report)
 }
 

@@ -287,6 +287,43 @@ fn install_table_callbacks(
     exception_callbacks::install(dispatch, image, roots)
 }
 
+/// The guest functions that look an object name up, claim one or give one
+/// back, each with a body in [`CALLBACK_FAMILIES`]. Their originals hold 640
+/// names, or no bound at all.
+const OBJECT_NAME_METHODS: [u32; 9] = [
+    0x000b_b670, // object_create by name
+    0x000b_b760, // the object of a name
+    0x000b_f050, // claim
+    0x000b_f090, // give back
+    0x000b_f0f0, // create a placement
+    0x000c_38e0, // the light of a name
+    0x0020_a130, // an object list of a name
+    0x0029_fd80, // object_create_anew
+    0x0029_fdd0, // object_destroy
+];
+
+/// An image with the whole game in it (`H2_LIFT_PRUNE=0`, the devices') has
+/// the originals of [`OBJECT_NAME_METHODS`]: ours run over them, so they
+/// stop where the table does (`sim_objects::object_names`). At the
+/// original's number they are left alone.
+fn install_object_name_methods(dispatch: &mut runtime::Dispatch, image: &xbe::Xbe<'_>) -> anyhow::Result<()> {
+    if sim_objects::object_names::limit() == sim_objects::limits::ObjectLimits::RETAIL.names {
+        return Ok(());
+    }
+    let mut roots = Vec::new();
+    for entry in OBJECT_NAME_METHODS.into_iter().filter(|&entry| dispatch.has_generated(entry)) {
+        let family = CALLBACK_FAMILIES
+            .iter()
+            .find(|f| f.entries.contains(&entry))
+            .with_context(|| format!("no body for the object name method {entry:#x}"))?;
+        roots.push(emit::pruned::Root { entry, point: family.name.to_owned(), feature: family.feature.to_owned() });
+    }
+    for family in CALLBACK_FAMILIES.iter() {
+        (family.install)(dispatch, image, &roots)?;
+    }
+    Ok(())
+}
+
 // A feature may observe or wrap a callback even when the image omits
 // its body. Only hand over entries installed from the checked root list.
 // Imports, shadows and unrelated overrides still collide in Plan::install.
@@ -2453,6 +2490,7 @@ fn run_configured(
     registration::check_pruned(&module.pruned, &plan)?;
     loaded.runtime.edit_dispatch(|dispatch| {
         install_table_callbacks(dispatch, &x, &module.pruned)?;
+        install_object_name_methods(dispatch, &x)?;
         expose_hooked_callbacks(dispatch, &module.pruned, &plan)
     })?;
     // Likewise the library entries the host answers need their layer.

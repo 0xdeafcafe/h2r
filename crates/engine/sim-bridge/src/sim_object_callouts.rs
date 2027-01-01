@@ -18,7 +18,7 @@
 //! | `13c5a0` (`OBJECT_MARKER_CHILDREN`) | `esi` object, `eax` name, stack: a, b; `ret 8` | `eax` | `mark_walks::marker_children` | `b8d30`, `b9a90`, `b8ee0` |
 //! | `1a54a0` (`AIM_TARGET_CANDIDATES`) | stack: params, cluster, point, direction, a, candidates, b; `ret 1c` | `eax` | `mark_walks::aim_candidates`, with `1a56c0` (each object's candidates, nested for its children) in Rust | `14a6d0`, `1a5910`, `1a5c00` |
 //! | `14b6a0` (`PLAYERS_BSP_SWITCH`) | `ret` | `eax` | `mark_walks::players_bsp_switch` | `b9dd0`, `b75a0`, `168f40`, `df5f0`, `6b380`, `1c7e70`, `14e0f0`, `152340` |
-//! | `b67c0` (`OBJECTS_INITIALIZE`) | `ret` | `eax` | `storage::initialize` (the ABI) over `object_storage::initialize` (the plan) at `LIMITS`; a raised pool's marks installed (`marks::install`), else `marks::reset` | `1088e0`, `bffa0`, and `d4830`'s table rows that are not `115d10`, `116a10`, `c3a40`; `16b570`, `11c9c0`, `296270` only for an allocator that is not the game-state one or a format `guest_layout::game_state` does not model |
+//! | `b67c0` (`OBJECTS_INITIALIZE`) | `ret` | `eax` | `storage::initialize` (the ABI) over `object_storage::initialize` (the plan) at `limits::running()`; a raised pool's marks installed (`marks::install`), else `marks::reset` | `1088e0`, `bffa0`, and `d4830`'s table rows that are not `115d10`, `116a10`, `c3a40`; `16b570`, `11c9c0`, `296270` only for an allocator that is not the game-state one or a format `guest_layout::game_state` does not model |
 //!
 //! The retail names of the entries and of the guest functions they call
 //! (`6b380` has none):
@@ -63,10 +63,11 @@ use guest_layout::{Datum, points};
 use hooks::Builder;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
-use sim_objects::limits::LIMITS;
+use sim_objects::limits::{self, LIMITS};
 use sim_objects::mark_walks::{self, MarkerRegs};
 use sim_objects::marks;
 use sim_objects::object_callouts;
+use sim_objects::object_names;
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
@@ -244,11 +245,16 @@ pub async fn players_bsp_switch_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
-/// `b67c0`; `ret`: the pool at [`LIMITS`]. A raised pool's marks are
-/// installed; retail's pool uses retail's array.
+/// `b67c0`; `ret`: the storage at [`limits::running`]. Without room for this
+/// build's object names, every reader of the table keeps to retail's number.
+/// A raised pool's marks are installed; retail's pool uses retail's array.
 pub async fn objects_initialize_entry(cx: Cx) -> EntryResult {
     let (e, mut host) = Host::with_regs(&cx);
-    let made = storage::initialize(&mut host, &LIMITS, e.esp, e.ecx).await;
+    let asked = limits::running();
+    let made = storage::initialize(&mut host, &asked, e.esp, e.ecx).await;
+    if made.limits.names != asked.names {
+        object_names::keep_retail();
+    }
     match made.marks {
         Some(m) => {
             if let Err(why) = marks::install(m) {

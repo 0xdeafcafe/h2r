@@ -163,7 +163,7 @@ pub trait Engine {
     /// Object type byte (object `+0xaa`) of a live object, for casts.
     fn object_type(&mut self, object: u32) -> Option<u8>;
     /// Object-name index to object handle (`0x000bb760`): the table at
-    /// `0x004de2d0`, -1 outside `0..0x280` or when not placed.
+    /// `0x004de2d0`, -1 for a name past the table or not placed.
     fn object_from_name(&mut self, name: i16) -> u32;
     /// A new object list holding `objects` (`0x001ded60`/`0x001dedb0`).
     fn object_list_new(&mut self, objects: &[u32]) -> u32;

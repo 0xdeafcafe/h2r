@@ -33,6 +33,7 @@ use sim_world::{Handle, Lifecycle};
 
 use super::{ObjectRecord, ObjectTable};
 use crate::callout::Callout;
+use crate::object_names;
 
 /// The slot entries.
 pub mod addr {
@@ -123,8 +124,7 @@ const CALLBACK_STRIDE: u32 = 0x38;
 const DISPOSE_CALLBACK: u32 = 4;
 /// The datum header's valid byte.
 const VALID: u32 = 0x29;
-/// Dwords `rep stosd` fills with -1 in each table.
-const TABLE_2D0_DWORDS: u32 = 0x280;
+/// Dwords `rep stosd` fills with -1 in each cluster table.
 const TABLE_DWORDS: u32 = 0x200;
 /// A list node's callbacks and link.
 const NODE_NEW: u32 = 0x18;
@@ -311,7 +311,8 @@ pub async fn new_map<H: Host>(h: &mut H, entry: u32) {
     h.objects(|t| t.new_map());
     h.scatter();
 
-    fill_none(h, TABLE_2D0, TABLE_2D0_DWORDS);
+    // Retail's `rep stosd` count is its table's 0x280 names.
+    fill_none(h, TABLE_2D0, object_names::limit());
     fill_none(h, TABLE_2E0, TABLE_DWORDS);
     for pointer in [ARRAY_2E8, ARRAY_2E4] {
         set_valid(h, pointer, true);

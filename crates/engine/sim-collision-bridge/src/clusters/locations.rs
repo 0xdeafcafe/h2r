@@ -504,6 +504,7 @@ pub mod plane_test {
 /// `0x11c380`: apply the placement record at index EAX; three guest calls.
 pub mod placement_apply {
     use super::*;
+    use sim_objects::object_names;
     pub const ENTRY: u32 = 0x0011_c380;
     pub const SITES: &[u32] = &[AFTER_MARKER, AFTER_FRAME, AFTER_COMPOSE, AFTER_FRAME_ONLY];
     const MARKER: u32 = 0x0016_da90;
@@ -553,8 +554,8 @@ pub mod placement_apply {
                 if (word as i16) < 0 {
                     return unmatched(c, g);
                 }
-                sub_flags(c, u32::from(word), 0x280, 16);
-                if (word as i16) >= 0x280 {
+                sub_flags(c, u32::from(word), object_names::limit(), 16);
+                if object_names::index(word as i16).is_none() {
                     return unmatched(c, g);
                 }
                 c.edx = movsx16(word);

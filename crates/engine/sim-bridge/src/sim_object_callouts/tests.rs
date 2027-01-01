@@ -1216,6 +1216,7 @@ fn the_typed_objects_initialize_matches_b67c0() {
     use guest_layout::game_state::{self, cluster};
     use sim_objects::limits::ObjectLimits;
     use sim_objects::object_storage::{self as storage, Initialiser};
+    let _retail = sim_objects::object_names::at(ObjectLimits::RETAIL.names);
     let states: u32 = std::iter::once(&storage::OBJECT_STATE).chain(&storage::STATE_ARRAYS).map(|s| s.array.bytes()).sum();
     let arena = states + storage::arena_bytes(&ObjectLimits::RETAIL);
     let span = STATE_USED + 4 * 16 + arena + 0x100;

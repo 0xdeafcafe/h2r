@@ -9,7 +9,7 @@ use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block as
 
 const LOCK: &str = "gs_lock_doors";
 const NAME: usize = OBJECT_NAME_STRIDE as usize;
-const MAX_NAMES: usize = 0x280;
+const MAX_NAMES: usize = map::limits::Limits::ENGINE.object_names;
 
 // scenario::read visits every placement in BLOCKS order. objects::write
 // keeps this ordinal in the low word of its unique ID even when it omits
@@ -116,7 +116,7 @@ fn cleanup(
         if name == u16::MAX {
             let at = names.bytes.len();
             if at / NAME >= MAX_NAMES {
-                return Err(invalid("retirement exceeds H2 object name limit"));
+                return Err(invalid("retirement exceeds the object name limit"));
             }
             name = (at / NAME) as u16;
             names.bytes.resize(at + NAME, 0);

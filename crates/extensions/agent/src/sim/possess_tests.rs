@@ -17,7 +17,7 @@ fn named(names: &[&str], handles: &[u32]) -> FakeGuest {
         g.put(NAME_BLOCK + i as u32 * NAME_STRIDE, n.as_bytes());
     }
     g.put_u32(NAME_TABLE, TABLE);
-    g.map(TABLE, NAME_LIMIT * 4);
+    g.map(TABLE, object_names::limit() * 4);
     for (i, h) in handles.iter().enumerate() {
         g.put_u32(TABLE + 4 * i as u32, *h);
     }
@@ -30,7 +30,7 @@ fn a_unit_is_named_as_the_script_names_it() {
     assert_eq!(name_index(&g, "elite_a").unwrap(), 1);
     assert_eq!(named_handle(&g, 1).unwrap(), 0xe002_0005);
     // Past the table: no object, not a fault.
-    assert_eq!(named_handle(&g, NAME_LIMIT).unwrap(), u32::MAX);
+    assert_eq!(named_handle(&g, object_names::limit()).unwrap(), u32::MAX);
     let e = name_index(&g, "grunt").unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
     assert!(e.message.contains("chief, Elite_A"), "{}", e.message);

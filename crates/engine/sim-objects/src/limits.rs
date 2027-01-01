@@ -52,6 +52,11 @@ pub struct ObjectLimits {
     /// one handle per object, so it holds at least `4 + 4 * slots`: retail's
     /// `2800`, or more for a larger pool, rounded up to 16 bytes.
     pub collect_scratch: u32,
+    /// Object names: the handles in the table at `[0x4de2d0]` (`b67c0`:
+    /// `0xa00` bytes at `0xb6881`). Not part of the pool: [`Self::scaled`]
+    /// leaves it at retail's, and [`running`] asks for
+    /// [`crate::object_names::limit`].
+    pub names: u32,
 }
 
 impl ObjectLimits {
@@ -73,7 +78,13 @@ impl ObjectLimits {
             gated_heap_free: heap_bytes / 40,
             gated_slots_free: slots / 40,
             collect_scratch: Self::scratch_for(slots),
+            names: map::limits::Limits::RETAIL.object_names as u32,
         }
+    }
+
+    /// These limits with a table of `names` object names.
+    pub const fn with_names(self, names: u32) -> Self {
+        Self { names, ..self }
     }
 
     /// Retail's `2800` scratch bytes, or room for a count and `slots`
@@ -99,6 +110,12 @@ impl Default for ObjectLimits {
 
 /// The limits the kernels run with.
 pub const LIMITS: ObjectLimits = ObjectLimits::RETAIL;
+
+/// The limits `b67c0` makes the storage at: [`LIMITS`], with as many object
+/// names as this process runs with ([`crate::object_names::limit`]).
+pub fn running() -> ObjectLimits {
+    LIMITS.with_names(crate::object_names::limit())
+}
 
 /// The physics pools' sizes: the component array
 /// (docs/engine/sim-havok/havok-runtime.md, "The component pool") and the
@@ -186,8 +203,18 @@ mod tests {
         assert_eq!((r.pass_heap_free, r.pass_slots_free), (0x1_9999, 0xcc));
         assert_eq!((r.gated_heap_free, r.gated_slots_free), (0x6666, 0x33));
         assert_eq!((r.collect_scratch, r.collect_frame()), (0x2800, 0x2a14));
+        assert_eq!(r.names, 0x280);
         assert_eq!(LIMITS, ObjectLimits::RETAIL);
         assert_eq!(ObjectLimits::default(), ObjectLimits::RETAIL);
+    }
+
+    #[test]
+    fn more_names_leave_the_pool_alone() {
+        let r = ObjectLimits::RETAIL.with_names(0x800);
+        assert_eq!(r.names, 0x800);
+        assert_eq!(ObjectLimits { names: 0x280, ..r }, ObjectLimits::RETAIL);
+        let _retail = crate::object_names::at(0x280);
+        assert_eq!(running(), ObjectLimits::RETAIL);
     }
 
     #[test]

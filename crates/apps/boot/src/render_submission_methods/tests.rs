@@ -524,6 +524,7 @@ const REGIONS: [(u32, usize); 4] = [
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
 fn each_render_submission_routine_matches_the_original_at_every_call_and_return() {
+    let _retail = sim_objects::object_names::at(sim_objects::limits::ObjectLimits::RETAIL.names);
     let image = crate::callback_abi::image();
     let mut code = image.original();
     let mut ram = image.fixture_ram(ARENA..0x63_0000);

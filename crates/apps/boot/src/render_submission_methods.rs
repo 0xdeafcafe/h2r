@@ -190,7 +190,7 @@ pub(super) fn install_sites(
         let site = &sites[index];
         ensure!(
             dispatch.override_name(entry).is_none()
-                && !site.pcs.iter().any(|&pc| dispatch.resume_claimed(pc)),
+                && (dispatch.has_generated(entry) || !site.pcs.iter().any(|&pc| dispatch.resume_claimed(pc))),
             "duplicate {name} or resume at {entry:#x}"
         );
         ensure!(

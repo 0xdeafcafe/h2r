@@ -25,7 +25,7 @@ mod evaluator_methods;
 mod unit_commands;
 
 use super::host::{GuestHost, unchecked_body};
-use super::{EngineCall, OBJECT_NAME_LIMIT, OBJECT_NAMES};
+use super::{EngineCall, OBJECT_NAMES};
 use crate::fog_layers;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
@@ -296,10 +296,8 @@ fn volume_matrix(m: &dyn GuestMemory, record: u32) -> Result<Option<[u32; 13]>, 
     if name == -1 {
         return Ok(Some(axes(m)?));
     }
-    if !(0..OBJECT_NAME_LIMIT).contains(&name) {
-        return Ok(None);
-    }
-    let object = m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(name as u32 * 4))?;
+    let Some(name) = sim_objects::object_names::index(name) else { return Ok(None) };
+    let object = m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(name * 4))?;
     if object == NONE {
         return Ok(None);
     }
