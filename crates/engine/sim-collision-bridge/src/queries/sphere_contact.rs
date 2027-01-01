@@ -22,7 +22,9 @@
 //!   flag state is observable and none is modelled.
 //!
 //! An environment off the exact float model is a named gap.
+mod apart;
 mod sweep;
+pub use apart::leave_out;
 pub use sweep::sweep;
 
 use super::regs::{self, load, lo, low8, low16, movaps, set_lo};

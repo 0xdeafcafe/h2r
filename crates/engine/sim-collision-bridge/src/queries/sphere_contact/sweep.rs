@@ -1,6 +1,7 @@
 //! The contact block sweep (0x2469b0). The public hook and the three
 //! probes inside the query share one Rust call. Keep register residues
 //! and stack writes here, outside the geometry in sim_collision.
+use super::apart::Path;
 use super::*;
 use sim_collision::queries::contact::{self, Interval, Plane, Ray, Vector};
 use std::cmp::Ordering::Equal;
@@ -31,7 +32,7 @@ impl<M: Memory> X<'_, M> {
         Ok(())
     }
 
-    fn vector(&self, a: u32) -> Fault<Vector> {
+    pub(super) fn vector(&self, a: u32) -> Fault<Vector> {
         Ok([self.rd(a)?, self.rd(w(a, 4))?, self.rd(w(a, 8))?])
     }
 
@@ -69,12 +70,18 @@ impl<M: Memory> X<'_, M> {
             start: self.vector(start)?,
             delta: self.vector(delta)?,
         };
+        let path = Path::of(ray);
         let mut winner = None;
         for (kind, (base, stride)) in ARRAYS.into_iter().enumerate() {
             let count = w(block, kind as u32 * 2);
             self.wr(w(frame, 0x20), count)?;
             for index in 0..self.g.u16(count)? as i16 {
                 let record = w(block, base + stride * index as u32);
+                if let Some(path) = &path
+                    && self.is_apart(path, kind, record)?
+                {
+                    continue;
+                }
                 let hit = match kind {
                     0 => self.vertex(frame, index as u32, record, ray, out)?,
                     1 => self.edge_cylinder(frame, record, ray)?,

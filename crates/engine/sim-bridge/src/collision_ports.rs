@@ -86,6 +86,8 @@ pub(crate) fn install(b: &mut Builder) {
     for (point, body) in ports {
         b.raw().implement(point, COLLISION, body).optional().replaces_guest();
     }
+    // What a sweep is surely clear of is left out of it.
+    sphere_contact::leave_out(true);
     // Both entries share the same native sweep. The alternate entry
     // starts at the alignment instruction before the record loop.
     b.calls_guest(&points::COLLISION_VOLUME_QUERY);

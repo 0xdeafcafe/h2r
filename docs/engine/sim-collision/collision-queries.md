@@ -134,6 +134,13 @@ at `0x45ddfc`. The first accepted hit wins a tie.
 | Edge `0x246360` | `0x2008` | `0x2c` | Cylinder intersection clipped against both caps |
 | Face `0x2466b0` | `0x4c08` | `0x6c` | Slab interval clipped against the projected polygon edges |
 
+In the game a vertex, edge or face that the whole sweep surely stays clear
+of is left out before any of that (`sphere_contact/apart.rs`). It is judged
+in `f64` with room for the guest's rounding, and an edge nearly along the
+sweep always goes the long way, so the answer is the same. A converted
+Halo 1 or Halo 3 level has hundreds of records in a query. The lifted
+comparisons run with nothing left out.
+
 The adapter preserves the x87 state left by the two normalisations
 at `0x30bf0`, the SSE registers, the saved registers and stack spills.
 A hit writes the 16-byte source header, fraction, point and tangent
