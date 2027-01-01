@@ -194,7 +194,9 @@ A `sound` item of a package with a `tag` is written as a `snd!`
 44,100 Hz that is not below it (`+3` 0, 2, 1) and resampled to it, the
 channel count is `+4` (0 mono, 1 stereo), and `+5` is 1: Xbox ADPCM in
 whole blocks (`audio::adpcm::encode`: each block's header sample is its
-first frame and the next 63 are 4-bit codes, as read above). The bytes are
+first frame and the next 63 are 4-bit codes, as read above).
+
+The bytes are
 cut at 0x7ff8 (910 mono or 455 stereo blocks) into chunks, each a raw
 resource aligned to 0x200. The sound has one pitch range, of one
 permutation for the WAV and one for each its sidecar lists: the gestalt rows
