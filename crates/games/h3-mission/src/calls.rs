@@ -13,6 +13,7 @@ use crate::films;
 use crate::halo2::ty;
 use crate::lines;
 use crate::orders::Named;
+use crate::screens;
 use crate::script::{Frame, Translator, Value};
 use crate::text::Node;
 use crate::vignettes;
@@ -71,10 +72,11 @@ pub const DROPPED: &[(&str, &[&str])] = &[
         &[
             "render_exposure", "render_exposure_fade_out", "render_autoexposure_instant", "render_weather",
             "render_atmosphere_fog", "render_patchy_fog", "render_depth_of_field_enable",
-            "render_cinematic_motion_blur", "motion_blur", "texture_camera_on", "texture_camera_off",
-            "texture_camera_set_object_marker", "texture_camera_enable_dynamic_lights",
+            "render_cinematic_motion_blur", "motion_blur", "texture_camera_enable_dynamic_lights",
         ],
     ),
+    // The next call says at what.
+    ("a texture camera that is aimed at nothing yet", &["texture_camera_on"]),
     (
         "how the player's controls ease in and out",
         &[
@@ -336,6 +338,26 @@ pub fn rewrite<'a>(
             let came = Node::call("ai_spawn_count", [who.node.clone()]);
             let live = Node::call("ai_living_count", [who.node]);
             Value::of(Node::call("-", [came, live]), types::REAL)
+        }
+        // On an actor of a film it makes what his visor reflects, which no
+        // material here shows.
+        (screens::AIM, [object, _, _]) if films::asked(object).is_some() => {
+            t.counts.unplaced("the texture camera on an actor of a film, for his visor");
+            t.nowhere(e)
+        }
+        (screens::AIM, [object, marker, angle]) => {
+            let object = t.value(object, types::OBJECT, frame);
+            let marker = t.value(marker, ty::STRING_ID, frame);
+            let angle = t.value(angle, types::REAL, frame);
+            if object.missing || object.unknown {
+                return Some(t.nowhere(e));
+            }
+            let shown = t.screens.show(t.halo2, object.node, marker.node, angle.node);
+            shown.map_or_else(|| t.nowhere(e), statement)
+        }
+        (screens::OFF, []) => {
+            let off = t.screens.off(t.halo2);
+            off.map_or_else(|| t.nowhere(e), statement)
         }
         ("script_started" | "script_finished", [script]) => {
             let script = t.token(script, frame)?.to_owned();

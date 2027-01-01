@@ -1328,3 +1328,34 @@ fn a_waterfall_stores_its_layers_weights_and_scrolls() {
     let clash = picks(&[("albedo", "waterfall"), ("self_illumination", "plasma")]);
     assert!(family_for(RMCS, &clash).is_err());
 }
+
+/// A monitor's base map is the texture camera's picture. What it names is
+/// still stored, for when no camera is on.
+#[test]
+fn a_screen_says_which_of_its_maps_the_texture_camera_fills() {
+    let on = |targets: &[(&str, i64)]| Params {
+        textures: vec![
+            ("base_map".into(), Some("p\\blank".into()), None),
+            ("self_illum_map".into(), Some("p\\black".into()), None),
+        ],
+        targets: targets.iter().map(|&(name, mode)| (name.to_owned(), mode)).collect(),
+        ..Default::default()
+    };
+    let screens = |family: Family, params: &Params| {
+        let picks = if family == Family::Standard { picks(&[]) } else { halogram_picks(&[]) };
+        let shader = stored(family, &picks, params, Chart::None).shader;
+        assert_eq!(shader.layers[0].maps[0], Some(h3_tags::shader::map_key("p\\blank")));
+        shader.screens
+    };
+    let monitor = on(&[("base_map", TEXTURE_CAMERA)]);
+    assert_eq!(screens(Family::Standard, &monitor), [true, false]);
+    assert!(value_approximations(&monitor).is_empty());
+    let both = on(&[("base_map", TEXTURE_CAMERA), ("self_illum_map", TEXTURE_CAMERA)]);
+    assert_eq!(screens(Family::Halogram, &both), [true, true]);
+    let scope = on(&[("self_illum_map", SCOPE_CAMERA), ("base_map", SCOPE_CAMERA)]);
+    assert_eq!(screens(Family::Halogram, &scope), [false, false]);
+    assert_eq!(value_approximations(&scope), [SCOPE_LOSS]);
+    let visor = on(&[("environment_map", TEXTURE_CAMERA), ("bump_map", 3)]);
+    assert_eq!(screens(Family::Standard, &visor), [false, false]);
+    assert_eq!(value_approximations(&visor), [SCREEN_LOSS, TARGET_LOSS]);
+}

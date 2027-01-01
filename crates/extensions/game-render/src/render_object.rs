@@ -151,7 +151,7 @@ fn xyz(v: [f32; 3]) -> String {
 
 /// The texture cameras' copies of a game view carry this bit in the view
 /// index (`render_bridge`'s `texture_camera::VIEW_BIT`).
-const TEXTURE_CAMERA_BIT: u8 = 0x80;
+pub(crate) const TEXTURE_CAMERA_BIT: u8 = 0x80;
 
 /// The main player view: the first game view that is not a texture
 /// camera's copy (the lowest key, so the local player's `game:0:0`).

@@ -20,6 +20,10 @@ const FILMING: &[(&str, &str, &[&str])] = &[
     ("object_destroy", "void", &["object"]),
     ("object_hide", "void", &["object", "boolean"]),
     ("sound_impulse_start", "void", &["sound", "object", "real"]),
+    ("texture_camera_set_object_marker", "void", &["object", "string_id", "real"]),
+    ("texture_camera_off", "void", &[]),
+    ("pvs_set_object", "void", &["object"]),
+    ("pvs_clear", "void", &[]),
 ];
 
 fn key(group: &[u8; 4], path: &str) -> TagKey {
@@ -93,6 +97,7 @@ fn filmed(films: Films) -> (BTreeMap<String, String>, Block) {
     names.written.extend([
         key(b"scen", r"objects\cinematics\cinematic_anchor\cinematic_anchor"),
         key(b"jmad", r"films\invented\film"),
+        key(b"jmad", r"films\invented\film@screens"),
         key(b"jmad", r"films\moves"),
         key(b"snd!", r"invented\halt"),
     ]);
@@ -159,4 +164,30 @@ fn a_film_that_can_t_be_read_is_skipped() {
     let (texts, root) = filmed(Films { all: vec![None], ..Films::default() });
     assert!(texts.keys().all(|name| !name.starts_with("shot_")), "{texts:?}");
     assert!(split(&root, at::SCENERY).is_empty());
+}
+
+/// The screens have a camera of their own in the first and the last shot.
+#[test]
+fn a_film_s_screens_show_what_their_own_camera_sees() {
+    let mut films = films();
+    let camera = Cast { object: key(b"scen", r"films\camera"), graph: Some(key(b"jmad", r"films\invented\film@screens")) };
+    films.screens.insert(0, camera);
+    let screen = Camera { field_of_view: 40.0, ..Camera::default() };
+    let shots = &mut films.all[0].as_mut().unwrap().scenes[0].shots;
+    shots[0].screen = vec![screen; 2];
+    shots[2].screen = vec![screen; 2];
+    let (texts, _) = filmed(films);
+    let aim = r#"(texture_camera_set_object_marker "h3_film_3" "marker" 40.0)"#;
+    let on = |shot: usize| {
+        format!(
+            r#"(object_create_anew "h3_film_3") (scenery_animation_start_relative "h3_film_3" "films\\invented\\film@screens" "scene_0_shot_{shot}" "h3_film_0") (set h3_screen 1) (pvs_set_object "h3_film_3") {aim}"#
+        )
+    };
+    let first = &texts["shot_0"];
+    let anchor = first.find(r#"(object_create_anew "h3_film_0")"#).unwrap();
+    assert!(first.find(&on(0)).is_some_and(|at| at > anchor), "{first}");
+    assert!(texts["shot_2"].contains(&on(2)), "{}", texts["shot_2"]);
+    let off = "(if (> h3_screen 0) (pvs_clear)) (set h3_screen 0) (texture_camera_off)";
+    assert!(texts["shot_1"].contains(off), "{}", texts["shot_1"]);
+    assert_eq!(texts["h3_screens"], format!("(script continuous h3_screens (if (= h3_screen 1) {aim}))"));
 }

@@ -1,6 +1,6 @@
 # Halo 3 missions, translated whole
 
-Status: Partly built. Scripts, squads, zones, points, AI objectives, vignettes, lines and films are translated. Sierra 117's last film and the first of "Crow's Nest" have been watched in the game.
+Status: Partly built. Scripts, squads, zones, points, AI objectives, vignettes, lines and films are translated. Sierra 117's last film and the first of "Crow's Nest" have been watched in the game, without the picture on its screens.
 Code: `crates/games/h3-mission`. The import calls it from `crates/games/h3-import/src/h3_store_mission.rs`.
 Tests: `crates/games/h3-mission/src/tests.rs`; `tests/disc.rs` beside it reads the discs.
 Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
@@ -183,6 +183,25 @@ A take is mono Xbox ADPCM at 44,100 Hz, 24.8 KB a second, and is in the level on
 | `110_hc` | 62 | 204 | 7.2 |
 | `120_halo` | 74 | 181 | 4.3 |
 
+## Screens
+
+A screen shows what a second camera sees: Miranda and Truth in "Crow's Nest" stand in sets of their own, out of the player's sight. Both games have that camera, and the scripts aim it ([texture-camera.md](../../engine/native-render/world/texture-camera.md)). [Screens](material-inputs.md#screens) has the materials.
+
+```
+(texture_camera_set_object_marker "gift_cam" "marker" 40)
+   ─▶ (set h3_screen 1) (pvs_set_object "gift_cam") and the call itself
+h3_screens (continuous) ─▶ the same call each tick while h3_screen is 1
+(texture_camera_off) ─▶ (pvs_clear) if one was on, (set h3_screen 0), the call
+```
+
+| Halo 3 | Here |
+|---|---|
+| The camera stays on until a script turns it off | Halo 2 turns it off after every frame outside a cinematic (`0x00025820`), so `screens.rs` generates the script that aims it each tick |
+| What the camera sees moves | the camera is the one place `pvs_set_object` keeps awake. It is let go with the camera |
+| `texture_camera_on` | left out: the next call says at what |
+| A camera on an actor of a film | left out: it makes the reflection in his visor |
+| `texture_camera_exposure`, `_near_plane`, `_enable_dynamic_lights` | left out, counted by name |
+
 ## Films
 
 Halo 3 keeps a film as data: a `cine` tag lists its scenes, and each scene's `cisc` tag lists who is in it and its shots. A shot has a camera for every tick, and its lines, music and effects. The mission's scripts say when each thing happens and name all of it by its place in the tags. `h3_map::campaign::films` reads both.
@@ -210,7 +229,8 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 | `cinematic_scripting_start_music` | the sound or the loop from everywhere, or its end |
 | `cinematic_scripting_start_effect` | `effect_new_on_object_marker` on the actor the data names |
 | `cinematic_scripting_fade_out`, `cinematic_show_letterbox_immediate` | `fade_out`, `cinematic_show_letterbox` |
-| `cinematic_destroy` | Halo 2's usual lens again, 70 degrees |
+| `cinematic_destroy` | Halo 2's usual lens again, 70 degrees, and the screens' camera off |
+| A scene's extra camera of type `texture` (`cisc + 0x54`) | the camera of the film's screens: Halo 3's own camera object, made in each shot that has it on, plays its frames as a clip from the scene's anchor, and the [texture camera](#screens) looks from it with the lens of its first tick |
 | Waits, `fade_in`, `object_set_function_variable`, `cinematic_start` and `cinematic_stop` | the same calls |
 
 ### What a film leaves out
@@ -219,6 +239,7 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 |---|---|
 | Its own lights, clip planes, exposure and depth of field | left out, counted by name |
 | The lips | do not move: scenery has none |
+| The screens of `030la`, `040lb` and `120la`, and the tapestry of `100lc` | show what they do with no camera: of the missions whose films ask for one only "Crow's Nest" has the camera object |
 | What an actor wears or holds by his look, and the player's own colours | left off. A weapon the film lists as an actor is there |
 | A zone set only a film at the end of the mission loads | not converted, so the film is played before whatever is loaded |
 | An effect on no actor, and Cortana's effects on the screen | left out |

@@ -38,11 +38,13 @@ Engine texture 18 is `0x000198bf`: target `0x00025960` finds live while `[0x0048
 | Bind | `LitObjects::draws_with_view`'s `camera` view; `ObjectsPass::samples` names `Game(0x12)` after the accumulation target |
 | Allowed in | layer 3 only (`EngineStages::camera`); layers 18, 21 and the ocean refuse it by name |
 
+A Halo 3 object's screen has no layer 3. `h3_render::objects::ObjectStage::filmed` names the same target in `Stage::samples`, and the stage's draws bind it in the maps the material says ([material-inputs.md](../../../games/h3/material-inputs.md#screens)). `native_objects_glue::frame::screens_are_on` asks `one_frame::texture_camera_live` once a view. The screens keep the last picture for two frames without one, since a frame that ran no tick has no camera outside a cinematic, and they show none in the camera's own view.
+
 BSP passes sampling 18 (`look::look_with_engine`, `world_accumulation`) and engine texture 27 still bind the rasterizer default.
 
 ## Not built
 
-- With no camera drawn this frame the screen samples target `0x12` as it is (cleared black, or the last frame's picture), where retail binds the rasterizer default. `one_frame::texture_camera_live` says whether this frame has a picture; the draw does not use it yet.
+- With no camera drawn this frame the screen samples target `0x12` as it is (cleared black, or the last frame's picture), where retail binds the rasterizer default. `one_frame::texture_camera_live` says whether this frame has a picture; only a Halo 3 screen's draw asks.
 - The copy's four-stage filter (`0x000352e0`'s flag): the copy is a plain texture copy.
 - Target `0x14` (`[0x004b57c0]`): no code makes it.
 - The frame tail's freeze frame also uses `0x12` (`frame_tail`); it is an overlay hold here and does not touch the graph's target.

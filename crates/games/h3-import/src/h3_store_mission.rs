@@ -250,7 +250,55 @@ pub(super) fn films<R: Read + Seek>(
             films.cast.insert(role, Cast { object: played.object.key.clone(), graph });
         }
     }
+    film_screens(store, source, set, scenario, &mut films, out, variants, step);
     films
+}
+
+/// Converts the camera whose picture the screens in the films show: one
+/// object, and a graph that moves it for each film.
+#[allow(clippy::too_many_arguments)]
+fn film_screens<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    scenario: &TagKey,
+    films: &mut Films,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    use h3_convert::films::{screen_camera, screens};
+    let prefix = Game::Halo3.prefix();
+    let mut graphs = Vec::new();
+    for (i, film) in films.all.iter().enumerate() {
+        let Some(film) = film else { continue };
+        match screens(film, prefix) {
+            Ok(graph) => graphs.extend(graph.map(|g| (i, g))),
+            Err(why) => out.losses.push((scenario.clone(), format!("the screens in the film {} are not filmed: {why}", film.path))),
+        }
+    }
+    if graphs.is_empty() {
+        return;
+    }
+    let lost = |why: String| (scenario.clone(), format!("the screens in {} films are not filmed: {why}", graphs.len()));
+    let camera = match screen_camera(set, prefix) {
+        Some(Ok(camera)) => camera.object,
+        Some(Err(why)) => return out.losses.push(lost(why.to_string())),
+        None => return out.losses.push(lost("the mission has no camera for them".to_owned())),
+    };
+    if let Err(why) = put_chain(store, source, &camera.tags, out, variants, step) {
+        return out.losses.push(lost(why));
+    }
+    out.materials.extend(camera.materials);
+    out.losses.extend(camera.losses);
+    for (i, graph) in &graphs {
+        match put_chain(store, source, std::slice::from_ref(graph), out, variants, step) {
+            Ok(()) => {
+                films.screens.insert(*i, Cast { object: camera.key.clone(), graph: Some(graph.key.clone()) });
+            }
+            Err(why) => out.losses.push((graph.key.clone(), format!("not stored, and the film's screens are not filmed: {why}"))),
+        }
+    }
 }
 
 /// Stores tags that are not stored yet: of two of one key the first is kept.

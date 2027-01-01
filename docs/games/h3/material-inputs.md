@@ -43,6 +43,7 @@ A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own 
 | `0x1f8` | `self_illum_times_diffuse`'s blend (`f32`, flag bit 10) | `primary_change_color_blend` |
 | `0x1fc` | the self-illumination map's frame input (`u16`, `h3_tags::shader::FrameInput`; 0 none) | the `self_illum_map` texture's `frame_index` overlay ("Map frames") |
 | `0x250` | a decal's distance fade, start and end (2 `f32`; second flags at `0x16c`, bit 1) | the `decs` `distance_fade_range` ([decals.md](decals.md)) |
+| `0x38c` | extras bits 16 and 17: the base map, and the self-illumination's first map, are the texture camera's picture ([Screens](#screens)) | `postprocess[0].textures[].external_texture_mode` |
 | `0x5c0` | terrain detail normals (extras bit 11, exclusive with the halogram overlay), four 24-byte rows of transform and bitmap key in blend channel order | `detail_bump_m_<i>`, key zero when absent |
 | `0x640` | a waterfall's scrolling layers (extras bit 6): 6 ramps of (from, to, period) `f32`, the translation x and y of `waterfall_layer0` to `2`; period 0 still | the layers' animated types 5 and 6 ("The custom shader") |
 
@@ -207,6 +208,22 @@ Halo 2 has functions of the same names (`0x000ffb4d`, `0x000ffbbd`): the ones or
 | Draw | the value times ten, rounded, picks the image; its material group is keyed by it; image 0 when the pack lacks the image or the object has no value | `h3::objects::map_frame`, `framed`, `H3Objects::material` |
 
 The assault rifle's `compass` (`simple_with_alpha_mask`, a `frame_index` overlay of input `compass`) takes its image from the viewer's heading: the heading in turns from the world's +x axis (`h3::objects::heading_of`, the view block's clip-w row `c[3]`, whose xyz is the view's forward), times the images the bitmap has in the pack, floored (`map_frame`). The overlay's own function (`08 34 ..`) is not read, so the heading mapping onto the images and its zero are `S`, from the name alone; a bitmap with one image draws it.
+
+### Screens
+
+A texture's `external_texture_mode` (`postprocess[0].textures + 0x14`) says its image is a render target's. The material's own `parameters` only mark it, in `bitmap_flags` bit 4; `bitmap_extern_rtt_mode` is 0 on every material read.
+
+| Mode | Picture | Materials | Here |
+|---|---|---|---|
+| 1 | the texture camera's | `base_map` of `tex_cam_screens\shaders\texture_camera` and `screen_big_shader` (`020_base`); `self_illum_map` of `pelican_monitor`; both of `cit_tapestry_vid` (`100_citadel`) | `Halo3Shader::screens`: an object's draw binds target `0x12` in the map's place while a camera is on (`h3_render::objects::filmed`) |
+| 1 | the same, as a reflection | `environment_map` of `visor_realtime` | not drawn (`SCREEN_LOSS`) |
+| 2 | a scope's | `scope_alpha`, `gauss_alpha`, `ghost_dash_zcam`, the Mauler's `viewers` | the bitmap the material names (`SCOPE_LOSS`) |
+
+The rest of the material draws as it does without a camera: the monitors' scan lines, noise, blue colour and glow (`two_detail`, `from_diffuse`) go over the picture. The picture is read through the gamma-2 curve, as a map is.
+
+With no camera on a screen shows the bitmap it names: `monitor_screen_blank` on `020_base`, black on a Pelican. So does a material of the level's structure (`cit_tapestry_vid`), whose pass has no such target.
+
+[The texture camera](../../engine/native-render/world/texture-camera.md) makes the picture, and [the mission's scripts](missions.md#screens) aim it.
 
 ### Meters
 

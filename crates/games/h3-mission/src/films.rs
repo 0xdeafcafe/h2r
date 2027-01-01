@@ -41,6 +41,8 @@ const NEEDS: [(&str, usize); 5] = [(CAMERA, 4), (LENS, 2), (PLAY, 4), (MAKE, 1),
 const USUAL_LENS: f32 = 70.0;
 /// The object Halo 3 places a scene's actors from, a place with no model.
 const ANCHOR: &str = r"objects\cinematics\cinematic_anchor\cinematic_anchor";
+/// The marker Halo 3's texture camera looks from.
+const SCREEN_MARKER: &str = "marker";
 /// Where the unique numbers of a film's placements begin.
 const FIRST_UNIQUE: usize = 0xe000;
 /// Where a scenery placement names the look it has. A film's actors have one.
@@ -77,6 +79,8 @@ pub struct Films {
     /// In the scenario's order, `None` for one that can't be read.
     pub all: Vec<Option<Film>>,
     pub cast: BTreeMap<Role, Cast>,
+    /// The camera whose picture a film's screens show, by film.
+    pub screens: BTreeMap<usize, Cast>,
     pub sounds: BTreeMap<u32, Sound>,
     pub effects: BTreeMap<u32, String>,
     pub(crate) stage: Stage,
@@ -89,6 +93,11 @@ pub(crate) struct Stage {
     actors: BTreeMap<Role, String>,
     /// The name of the anchor that stands on a flag.
     anchors: BTreeMap<String, String>,
+    /// The object name of the camera of each film's screens.
+    screens: BTreeMap<usize, String>,
+    /// The first call of each shot by which its scene's anchor stands, with
+    /// the shot.
+    anchored: BTreeMap<u32, usize>,
     /// The calls that bring an actor into its scene.
     enters: BTreeSet<u32>,
     /// The calls that are the first of their scene.
@@ -193,6 +202,16 @@ pub fn stage(root: &mut Block, refs: &mut Refs, program: &Program, names: &mut N
             }
         };
         films.stage.actors.insert((film, scene, actor), name);
+    }
+    for (&film, camera) in &films.screens {
+        let scenes = films.all.get(film).and_then(Option::as_ref).map_or(&[][..], |f| f.scenes.as_slice());
+        let stands = |s: &films::Scene| names.flags.iter().position(|f| f.eq_ignore_ascii_case(&s.anchor));
+        let Some(place) = scenes.iter().find_map(stands) else { continue };
+        let Some(name) = set.add(&camera.object, place, names, refs) else {
+            losses.add("films: the level has no more names for objects, so some screens stay blank");
+            break;
+        };
+        films.stage.screens.insert(film, name);
     }
     set.write(root);
     names.films = films;
@@ -299,7 +318,7 @@ fn film_of(root: &Expr) -> Option<usize> {
 }
 
 /// The actor a call asks for by its name.
-fn asked(e: &Expr) -> Option<&str> {
+pub fn asked(e: &Expr) -> Option<&str> {
     let name = e.name.as_deref()?;
     (e.kind == Kind::Builtin && name.starts_with("cinematic_object_get")).then_some(())?;
     e.args.first()?.name.as_deref()
@@ -320,24 +339,35 @@ impl Stage {
         for (scene, shots) in shots {
             // Who is in the scene by then, and whether he is hidden.
             let mut there: BTreeMap<usize, bool> = BTreeMap::new();
-            for scripts in shots.values() {
+            for (&shot, scripts) in &shots {
                 // Several scripts of one shot each take it from the start.
                 let before = there.clone();
                 for root in scripts {
                     there.clone_from(&before);
-                    stage.shot(root, scene, films, &mut there);
+                    stage.shot(root, scene, shot, films, &mut there);
                 }
             }
         }
         stage
     }
 
-    fn shot(&mut self, root: &Expr, scene: (usize, usize), films: &Films, there: &mut BTreeMap<usize, bool>) {
+    fn shot(
+        &mut self,
+        root: &Expr,
+        scene: (usize, usize),
+        shot: usize,
+        films: &Films,
+        there: &mut BTreeMap<usize, bool>,
+    ) {
         for e in root.walk() {
+            if is_call(e, SHOT) && !there.is_empty() {
+                self.anchored.insert(e.id.0, shot);
+            }
             if is_call(e, ANIMATE) || is_call(e, STAND) {
                 let Some(actor) = e.args.get(2).and_then(number) else { continue };
                 if there.is_empty() {
                     self.opens.insert(e.id.0);
+                    self.anchored.insert(e.id.0, shot);
                 }
                 match there.insert(actor, false) {
                     None => self.enters.insert(e.id.0),
@@ -398,15 +428,22 @@ pub fn rewrite<'a>(t: &mut Translator<'a>, name: &str, e: &'a Expr, frame: Optio
     Some(match (name, e.args.as_slice()) {
         (SHOT, [scene, shot, flag]) => {
             let flag = t.token(flag, frame)?;
-            let node = shot_camera(t, scene_of(scene)?, number(shot)?, flag);
-            node.map_or_else(|| t.nowhere(e), statement)
+            let scene = scene_of(scene)?;
+            let camera = shot_camera(t, scene, number(shot)?, flag);
+            let screens = film_screens(t, scene, e);
+            camera.map_or_else(|| t.nowhere(e), |camera| statement(Node::begin([camera, screens])))
         }
         (ANIMATE, [film, scene, actor, _, clip, ..]) => {
             let role = (number(film)?, number(scene)?, number(actor)?);
             let clip = t.token(clip, frame)?;
-            enter(t, role, Some(clip), e)
+            let actor = enter(t, role, Some(clip), e);
+            with_screens(t, actor, role, e)
         }
-        (STAND, [film, scene, actor, ..]) => enter(t, (number(film)?, number(scene)?, number(actor)?), None, e),
+        (STAND, [film, scene, actor, ..]) => {
+            let role = (number(film)?, number(scene)?, number(actor)?);
+            let actor = enter(t, role, None, e);
+            with_screens(t, actor, role, e)
+        }
         (DESTROY, [film, scene, actor, ..]) => {
             match films.stage.actors.get(&(number(film)?, number(scene)?, number(actor)?)) {
                 Some(object) => statement(Node::call("object_destroy", [Node::name(object)])),
@@ -466,7 +503,11 @@ pub fn rewrite<'a>(t: &mut Translator<'a>, name: &str, e: &'a Expr, frame: Optio
             statement(Node::call("fade_out", colour.into_iter().chain([ticks])))
         }
         // The next camera a script sets has Halo 2's own lens again.
-        ("cinematic_destroy", []) => statement(Node::call(LENS, [real(USUAL_LENS), Node::atom("0")])),
+        ("cinematic_destroy", []) => {
+            let off = if films.stage.screens.is_empty() { None } else { t.screens.off(t.halo2) };
+            let lens = Node::call(LENS, [real(USUAL_LENS), Node::atom("0")]);
+            statement(Node::begin([lens, off.unwrap_or(Node::Nothing)]))
+        }
         _ => return None,
     })
 }
@@ -491,6 +532,45 @@ fn shot_camera(t: &mut Translator<'_>, (film, scene): (usize, usize), shot: usiz
     let set = |angle: f32, ticks: usize| Node::call(LENS, [real(angle), Node::atom(ticks.to_string())]);
     let then = if (first - last).abs() > 0.1 { set(last, taken.cameras.len() - 1) } else { Node::Nothing };
     Some(Node::begin([camera, set(first, 0), then]))
+}
+
+/// What an actor does, and then the shot's screens when he is its first.
+fn with_screens(t: &mut Translator<'_>, actor: Value, (film, scene, _): Role, e: &Expr) -> Value {
+    let screens = film_screens(t, (film, scene), e);
+    if screens.is_nothing() {
+        return actor;
+    }
+    statement(Node::begin([actor.node, screens]))
+}
+
+/// Aims the camera whose picture is on the screens in the shot, by the call
+/// from which its anchor stands. It is off in a shot that has none, when
+/// another of the scene does.
+fn film_screens(t: &mut Translator<'_>, (film, scene): (usize, usize), e: &Expr) -> Node {
+    let names = t.names;
+    let (films, stage) = (&names.films, &names.films.stage);
+    let Some(&shot) = stage.anchored.get(&e.id.0) else { return Node::Nothing };
+    let of = films.all.get(film).and_then(Option::as_ref).and_then(|f| f.scenes.get(scene));
+    let (Some(of), Some(object), Some(camera)) = (of, stage.screens.get(&film), films.screens.get(&film)) else {
+        return Node::Nothing;
+    };
+    if of.shots.iter().all(|s| s.screen.is_empty()) {
+        return Node::Nothing;
+    }
+    let angle = of.shots.get(shot).and_then(|s| s.screen.first()).and_then(films::Camera::degrees);
+    let anchor = stage.anchors.get(&of.anchor.to_ascii_lowercase());
+    let graph = camera.graph.as_ref().filter(|graph| names.written.contains(graph));
+    let (Some(angle), Some(anchor), Some(graph)) = (angle, anchor, graph) else {
+        return t.screens.off(t.halo2).unwrap_or(Node::Nothing);
+    };
+    let object = Node::name(object);
+    let clip = Node::name(&clip_name(scene, shot));
+    let moves = Node::call(PLAY, [object.clone(), tag_name(&names.prefix, graph), clip, Node::name(anchor)]);
+    let made = Node::call(MAKE, [object.clone()]);
+    match t.screens.show(t.halo2, object, Node::name(SCREEN_MARKER), real(angle)) {
+        Some(aim) => Node::begin([made, moves, aim]),
+        None => Node::Nothing,
+    }
 }
 
 /// An actor comes into a shot, and plays its clip from the anchor.

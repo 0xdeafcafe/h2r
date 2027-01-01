@@ -77,7 +77,7 @@ pub const STRUCTURE: u32 = 265;
 /// Its lines are said, by the actors its scripts give them to or on the radio.
 /// It has every zone set it is played in, from its first to its last.
 /// A model's sections follow no more bones than a draw has room for.
-pub const LEVEL: u32 = 277;
+pub const LEVEL: u32 = 278;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

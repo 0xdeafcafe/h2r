@@ -91,6 +91,15 @@ fn films<R: std::io::Read + std::io::Seek>(map: &mut H3Map<R>, mission: &Mission
             films.cast.insert(role, Cast { object: object.clone(), graph: graph.map(|g| named(g, *b"jmad")) });
         }
     }
+    let camera = h3_convert::structure::key(PREFIX, FourCC(*b"scen"), r"films\texture_camera");
+    for (i, film) in films.all.iter().enumerate() {
+        let Some(film) = film.as_ref().filter(|f| f.scenes.iter().flat_map(|s| &s.shots).any(|s| !s.screen.is_empty())) else {
+            continue;
+        };
+        let graph = h3_convert::films::screens_key(PREFIX, film);
+        written.extend([camera.clone(), graph.clone()]);
+        films.screens.insert(i, Cast { object: camera.clone(), graph: Some(graph) });
+    }
     films
 }
 

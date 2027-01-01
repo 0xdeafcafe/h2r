@@ -12,6 +12,7 @@
 //! | [`zones`] | zone sets as Halo 2's structures |
 //! | [`vignettes`] | the scenes a script plays with the mission's actors |
 //! | [`films`] | the films: their cameras, actors, sounds and effects |
+//! | [`screens`] | the camera whose picture is on the screens |
 //! | [`lines`] | what is said, by whom, and for how long |
 //! | [`names`] | the value a script holds for a thing of the level |
 //! | [`calls`] | what becomes of a builtin Halo 2 lacks |
@@ -44,6 +45,7 @@ pub mod lines;
 pub mod losses;
 pub mod names;
 pub mod orders;
+pub mod screens;
 pub mod script;
 pub mod tasks;
 #[cfg(test)]

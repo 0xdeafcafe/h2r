@@ -40,7 +40,7 @@
 //! | `0x2f0` | the self-illumination's [`Glow`] (`u32`), its eight scalars ([`SelfIllum::scalars`], 8 `f32`), its two extra colours ([`SelfIllum::colors`], 2 x 4 `f32`) |
 //! | `0x334` | `alpha_test=multiply_map`: the multiply map's transform (4 `f32`), its key (`u64`) |
 //! | `0x350` | the self-illumination's animated parameters ([`SelfIllum::animation`]): 5 [`Ramp`]s of 3 `f32` (from, to, period), a zero period holds still |
-//! | `0x38c` | `u32` extras flags: bit 0 the detail bump map (`bump_mapping=detail`), bit 1 parallax |
+//! | `0x38c` | `u32` extras flags: bit 0 the detail bump map (`bump_mapping=detail`), bit 1 parallax, bits 16 and 17 the base map and the self-illumination's first map are the texture camera's picture ([`Halo3Shader::screens`]) |
 //! | `0x390` | the detail bump map ([`DetailBump`], flag bit 0): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
 //! | `0x550` | a terrain's environment map ([`TerrainEnv`], extras bit 2): the cube's key (`u64`), `env_tint_color` (3 `f32`), then each layer's `environment_specular_contribution`, `fresnel_curve_steepness` and `specular_tint` (5 `f32` each, 4 layers) |
@@ -135,6 +135,8 @@ const WARP: usize = 0x620;
 const SCROLL: usize = 0x640;
 const TERRAIN_SPECULAR: usize = SCROLL;
 const TERRAIN_SPECULAR_BIT: u32 = 1 << 12;
+/// The maps that are the texture camera's picture ([`Halo3Shader::screens`]).
+const SCREEN_BIT: u32 = 1 << 16;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
@@ -1005,6 +1007,10 @@ pub struct Halo3Shader {
     /// Translation x and y ramps for the detail, second and third maps,
     /// including the three layers of a waterfall.
     pub scroll: Option<[Ramp; 6]>,
+    /// Whether the first layer's base map, and the self-illumination's
+    /// first map, are the texture camera's picture while a camera is on. The
+    /// map the key names is what is there without one.
+    pub screens: [bool; 2],
 }
 
 impl Default for Halo3Shader {
@@ -1046,6 +1052,7 @@ impl Default for Halo3Shader {
             overlay: None,
             warp: None,
             scroll: None,
+            screens: [false; 2],
         }
     }
 }
@@ -1257,6 +1264,7 @@ impl Halo3Shader {
             }),
             scroll: (extras & 64 != 0)
                 .then(|| std::array::from_fn(|k| std::array::from_fn(|j| f32_at(b, SCROLL + 12 * k + 4 * j)))),
+            screens: [0, 1].map(|i| extras & (SCREEN_BIT << i) != 0),
         })
     }
 
@@ -1476,6 +1484,9 @@ impl Halo3Shader {
             for (k, ramp) in r.iter().enumerate() {
                 floats(&mut b, SCROLL + 12 * k, ramp);
             }
+        }
+        for (i, _) in self.screens.iter().enumerate().filter(|(_, on)| **on) {
+            extras |= SCREEN_BIT << i;
         }
         b[EXTRAS..EXTRAS + 4].copy_from_slice(&extras.to_le_bytes());
         for (k, f) in self.colour_fns.iter().enumerate() {
@@ -2040,6 +2051,14 @@ mod tests {
         // Two pieces: flat to 0.5, then rising (ghost_metal's occupied_boost).
         let two = ColourFn { pieces: [[0.5, 0.0, 0.0], [f32::MAX, 2.0, -1.0], [0.0; 3]], piece_count: 2, ..f };
         assert_eq!((two.piece_at(0.25), two.piece_at(0.75), two.piece_at(1.0)), (0.0, 0.5, 1.0));
+    }
+
+    #[test]
+    fn the_maps_that_are_the_texture_camera_s_picture_read_back() {
+        for screens in [[false, false], [true, false], [false, true], [true, true]] {
+            let s = Halo3Shader { screens, ..Default::default() };
+            assert_eq!(Halo3Shader::parse(&s.to_bytes()), Some(s));
+        }
     }
 
     #[test]

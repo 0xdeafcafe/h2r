@@ -19,6 +19,7 @@ use crate::films;
 use crate::halo2::{Halo2, is_number, is_object, is_object_name, ty};
 use crate::names::{Names, enum_name};
 use crate::orders::Named;
+use crate::screens::Screens;
 use crate::tasks::{Goals, NEEDS, STATUS, Said};
 use crate::text::Node;
 use crate::vignettes::Vignettes;
@@ -110,6 +111,7 @@ pub struct Translator<'a> {
     pub counts: Counts,
     pub goals: Goals,
     pub vignettes: Vignettes,
+    pub screens: Screens,
     asked: Asked,
     /// The scripts that say whether a task is open.
     conditions: BTreeSet<usize>,
@@ -144,6 +146,7 @@ impl<'a> Translator<'a> {
             counts: Counts::default(),
             goals: Goals::new(&names.cast, &names.objectives),
             vignettes: Vignettes::new(program, halo2),
+            screens: Screens::default(),
             asked: Asked::default(),
             conditions: names.objectives.all.iter().flat_map(|o| &o.tasks).filter_map(|t| t.condition).collect(),
             deciding: false,
@@ -168,6 +171,7 @@ impl<'a> Translator<'a> {
             self.goals.again();
             self.names.lines.again();
             self.vignettes.again();
+            self.screens.again();
             let definitions = self.pass();
             if before == (self.asked.clone(), self.zones.clone(), self.goals.clone()) {
                 return definitions;
@@ -195,6 +199,7 @@ impl<'a> Translator<'a> {
         let (globals, scenes) = self.vignettes.definitions(self.halo2);
         out.extend(globals);
         out.extend(scenes);
+        out.extend(self.screens.definitions());
         for (head, name, body) in self.zones.scripts() {
             let kind = if head == "continuous" { "continuous" } else { "static" };
             let returns = head.strip_prefix("static ");
