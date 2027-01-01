@@ -242,11 +242,12 @@ thing checked.
 
 **The fix: the `map-slots` feature** (`crates/extensions/game-core/src/map_slots.rs`).
 
-- **When it runs.** The main thread checks slots after the sound service
-  following `RENDER_FRAME`, leaving at least 500 ms between sweeps. Active
-  campaign frames skip this work. Resolving an inactive level can read
-  hundreds of tags and variant tables. The queue hook checks all eligible
-  slots before campaign transitions and restarts.
+- **When it runs.** The main thread lists the slots after the sound service
+  following `RENDER_FRAME`, and a worker looks at their maps, at least two
+  seconds between looks. Resolving an inactive level reads hundreds of tags
+  and variant tables, some 40 ms, so the next frame only drops what the worker
+  found. Active campaign frames skip this work. The queue hook checks all
+  eligible slots before campaign transitions and restarts.
 - **What it checks.** Only while the copy machine is idle (`0x55bd04` is
   0), and only for slots 3-5 that are not the current map's (`0x55aca8`).
   It translates the disc or content path to its VFS name and asks

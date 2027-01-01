@@ -47,7 +47,18 @@ pub const CURRENT: u32 = 0x0055_aca8;
 /// The slots this may drop: multiplayer (3) and campaign (4, 5).
 pub const SLOTS: [u32; 3] = [3, 4, 5];
 /// How often the folder is looked at.
-pub const EVERY: Duration = Duration::from_millis(500);
+pub const EVERY: Duration = Duration::from_secs(2);
+
+/// The look at the folder: a level's sandbox is hashed file by file for it,
+/// some 40 ms, so it is never made on the game's thread.
+#[derive(Default)]
+struct Sweep {
+    /// When the last one ended. None before the first.
+    last: Option<Instant>,
+    running: bool,
+    /// The slots found stale, for the next frame to drop.
+    stale: Vec<(u32, String)>,
+}
 
 fn path_at<M: Gm>(m: &M, slot: u32) -> Option<String> {
     let mut b = [0u8; PATH_LEN];
@@ -350,6 +361,32 @@ pub fn retire_keys<M: Gm>(m: &mut M, stale: &[(u32, String)]) -> Vec<u32> {
     retired
 }
 
+/// Looks at the maps of `candidates` off the game's thread. It holds the VFS
+/// for one map at a time and never with guest memory; the next frame drops
+/// what it found.
+fn look(sweep: &Arc<Mutex<Sweep>>, vfs: &Arc<Mutex<vfs::Vfs>>, candidates: Vec<(u32, String)>) {
+    {
+        let mut s = sweep.lock().unwrap_or_else(|e| e.into_inner());
+        s.last = Some(Instant::now());
+        s.running = !candidates.is_empty();
+        if !s.running {
+            return;
+        }
+    }
+    let (to, vfs) = (Arc::clone(sweep), Arc::clone(vfs));
+    let spawned = background::spawn_load("map-slots", move || {
+        let stale = stale_slots(candidates, |file| {
+            vfs.lock().unwrap_or_else(|e| e.into_inner()).map_changed(file)
+        });
+        let mut s = to.lock().unwrap_or_else(|e| e.into_inner());
+        // Even a slow look leaves a full interval before the next one.
+        *s = Sweep { last: Some(Instant::now()), running: false, stale };
+    });
+    if spawned.is_err() {
+        sweep.lock().unwrap_or_else(|e| e.into_inner()).running = false;
+    }
+}
+
 /// Keep guest memory and the VFS in separate lock scopes.
 fn retire_changed(rt: &runtime::Runtime, vfs: &Mutex<vfs::Vfs>) {
     let candidates = queued_candidates(&*rt.memory());
@@ -393,40 +430,23 @@ impl hooks::Feature for MapSlots {
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         let vfs = Arc::clone(&self.vfs);
-        let last: Mutex<Option<Instant>> = Mutex::new(None);
+        let sweep: Arc<Mutex<Sweep>> = Arc::default();
         b.raw().observe_after(
             // A main-loop row: the sound service (the last item) follows the render with
             // nothing between, and the render's chain stays free of it.
             &hooks::points::SOUND_UPDATE,
             "drop outdated map slots",
             move |o| {
-                {
-                    let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
-                    if last.is_some_and(|t| t.elapsed() < EVERY) {
-                        return;
-                    }
-                    *last = Some(Instant::now());
-                }
-                // Guest memory and the VFS are never held together: file
-                // I/O takes the VFS, then memory.
+                let (stale, due) = {
+                    let mut s = sweep.lock().unwrap_or_else(|e| e.into_inner());
+                    let due = !s.running && s.last.is_none_or(|t| t.elapsed() >= EVERY);
+                    (std::mem::take(&mut s.stale), due)
+                };
                 let rt = Arc::clone(o.runtime);
-                let candidates = candidates(&*rt.memory());
-                if candidates.is_empty() {
-                    return;
+                if due {
+                    let candidates = candidates(&*rt.memory());
+                    look(&sweep, &vfs, candidates);
                 }
-                let start = timeline::phase::enabled().then(timeline::now_ns);
-                let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
-                let acquired = start.map(|_| timeline::now_ns());
-                let stale = stale_slots(candidates, |file| v.map_changed(file));
-                drop(v);
-                if let Some((start, acquired)) = start.zip(acquired) {
-                    use timeline::phase::{count, Counter};
-                    let finished = timeline::now_ns();
-                    count(Counter::MapSlotVfsWaitNs, acquired.saturating_sub(start));
-                    count(Counter::MapSlotCheckNs, finished.saturating_sub(acquired));
-                }
-                // Even a slow sweep must leave a full interval before the next one.
-                *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                 if stale.is_empty() {
                     return;
                 }
