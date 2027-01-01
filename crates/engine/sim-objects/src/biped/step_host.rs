@@ -543,12 +543,7 @@ fn past(left: [f32; 3], normal: [f32; 3], met: &[Hit]) -> [f32; 3] {
 async fn held<H: BipedHost>(host: &mut H, pill: &Pill) -> bool {
     let hulls = host.step_hulls();
     let (moved, _) = slide_over(host, hulls, pill, [0.0, 0.0, -GROUND_MARGIN]).await;
-    is_caught(pill, &moved)
-}
-
-/// Whether the faces a move of `pill` met hold it where it was.
-fn is_caught(pill: &Pill, moved: &pill::Moved) -> bool {
-    moved.hits.len() > 1 && length(sub(moved.pill.bottom, pill.bottom)) < 0.1 * GROUND_MARGIN
+    moved.hits.len() > 1 && length(sub(moved.pill.bottom, pill.bottom)) < 0.25 * GROUND_MARGIN
 }
 
 /// [`slide`] over `hulls`, with the pill where each hit stopped it.
@@ -705,7 +700,8 @@ async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool)
     let contacts = match pill.as_ref().filter(|_| ground) {
         Some(p) => {
             let mut found = contacts_of(host, p, GROUND_MARGIN).await;
-            let falls = core(host, object, ObjectCore::VELOCITY)[2] <= 0.0;
+            // Faces that stop a fall by turns leave it a little speed upwards.
+            let falls = core(host, object, ObjectCore::VELOCITY)[2] * TICK < 0.5 * GROUND_MARGIN;
             let steep = !found.is_empty() && found.iter().all(|c| c.normal[2] < FLOOR);
             if falls && steep && held(host, p).await {
                 let point = sub(p.bottom, [0.0, 0.0, p.radius]);
@@ -967,9 +963,11 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         let up = after.up;
         // A fall ends in a notch or a funnel of steep faces too ([`held`]):
         // left in the air there, a biped neither walks nor jumps out.
-        let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR) || is_caught(&pill, &moved);
         let fall = -dot(after.velocity, up);
-        if lands && fall > 0.0 {
+        let lands = fall > 0.0
+            && (moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR)
+                || (moved.hits.len() > 1 && held(host, &moved.pill).await));
+        if lands {
             set_core(host, object, tail::SPEED, fall);
         }
     }
@@ -2124,6 +2122,7 @@ mod tests {
             found.points.iter().any(|c| c.normal == [0.0, 0.0, 1.0])
         };
         assert!(stands(0.0, valley().to_vec()));
+        assert!(stands(0.02, valley().to_vec()), "settling is no jump");
         assert!(!stands(1.0, valley().to_vec()), "it jumps out");
         assert!(!stands(0.0, valley()[..1].to_vec()), "one slope lets it down");
     }
