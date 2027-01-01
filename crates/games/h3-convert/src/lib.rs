@@ -78,6 +78,7 @@ pub mod decals;
 pub mod devices;
 pub mod effect_scenery;
 pub mod effects;
+pub mod films;
 pub mod flocks;
 pub mod geometry;
 pub mod glyphs;
