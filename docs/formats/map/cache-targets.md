@@ -106,6 +106,7 @@ name tables (0x40a00 bytes longer) and the zeroed index tail (**V**
 | File size, campaign | `0x11800000` | `0x11800000` | the same |
 | Tag memory (header `+0x1c`) | the largest map of the type that shipped for the Xbox: the disc's (`writer::retail_max_metadata_size`), and for multiplayer `target::XBOX_SHIPPED_MULTIPLAYER_METADATA` (**V** `highplains2` of `h2x/`) | the disc's largest plus the arena's growth (`writer::max_metadata_size`) | `TagSet::metadata_limit`, at layout |
 | Netgame equipment entries | 100 | 255 | `Report::refused`, before layout |
+| Object names | 640 | 2,048 | the same |
 
 `TagSet::metadata_limit` replaces the builder's own bound, which lets a map
 stay as large as its source: an export's source is this engine's map, so

@@ -331,8 +331,8 @@ pub(super) fn write<R: Read + Seek>(
             if i == -1 && p.block == "scenery"
                 && debris.is_some_and(|d| row.int("editor_folder_index") == Some(d as i64))
             {
-                if names.len() >= 0x280 {
-                    return Err(invalid("crash debris exceeds H2 object name limit"));
+                if names.len() >= Limits::ENGINE.object_names {
+                    return Err(invalid("crash debris exceeds the object name limit"));
                 }
                 let mut entry = Block::zeroed(OBJECT_NAME_STRIDE as usize);
                 name32(&mut entry, 0, &format!("flood_chunks_{}", p.index))?;

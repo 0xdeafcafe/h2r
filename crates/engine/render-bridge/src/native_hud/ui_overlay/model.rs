@@ -7,6 +7,7 @@ use scene_extract::{
     GuestRead,
     ui::{UiContent, UiModel, Unread},
 };
+use sim_objects::object_names;
 
 use super::Gap;
 
@@ -43,9 +44,9 @@ fn name(mem: &dyn GuestRead, base: u32, offset: u32) -> Result<Vec<u8>, Gap> {
     Err(Gap::new(Unread::Model, "model_name_unterminated"))
 }
 
-/// The first row of the scenario's object names equal to `key`, among the
-/// 640 the handle array holds (`0x0011c0b0`; a row past them has no
-/// handle, `0x000bb760`, nor light, `0x000c38e0`).
+/// The first row of the scenario's object names equal to `key`, among those
+/// the handle array holds ([`object_names::limit`]; `0x0011c0b0`; a row past
+/// them has no handle, `0x000bb760`, nor light, `0x000c38e0`).
 fn name_row(mem: &dyn GuestRead, key: &[u8]) -> Result<Option<u32>, Gap> {
     let scenario = pointer(mem, SCENARIO, 0)?;
     let rows = word(mem, scenario, 0x48)? as i32;
@@ -56,7 +57,7 @@ fn name_row(mem: &dyn GuestRead, key: &[u8]) -> Result<Option<u32>, Gap> {
         return Ok(None);
     }
     let table = pointer(mem, scenario, 0x4c)?;
-    for row in 0..rows.min(640) as u32 {
+    for row in 0..(rows as u32).min(object_names::limit()) {
         if name(mem, table, row * 36)? == key {
             return Ok(Some(row));
         }
@@ -81,7 +82,7 @@ fn half(mem: &dyn GuestRead, at: u32) -> Result<u16, Unread> {
 /// index into the scenario's blocks of `0x6c` bytes at `+0xec`) has `name`
 /// at its `+2`, as its handle (salt, then index). `None`: no live light.
 fn live_light(mem: &dyn GuestRead, name: u32) -> Result<Option<u32>, Gap> {
-    if name >= 640 {
+    if name >= object_names::limit() {
         return Ok(None);
     }
     let header = pointer(mem, LIVE_LIGHTS, 0)?;
@@ -136,9 +137,9 @@ pub(in crate::native_hud) fn lights(mem: &dyn GuestRead, widget: u32) -> Result<
 
 /// The scenario objects a model widget's names select, as its draw
 /// resolves them: each non-empty name's first equal row of the scenario's
-/// object names (the resolver takes rows below 640), and that row's handle
-/// when it is not the absent datum, in name order. `Ok(None)`: the
-/// selector is inactive or the widget names no object, so no view draws.
+/// object names ([`name_row`]), and that row's handle when it is not the
+/// absent datum, in name order. `Ok(None)`: the selector is inactive or the
+/// widget names no object, so no view draws.
 pub(in crate::native_hud) fn objects(mem: &dyn GuestRead, widget: u32) -> Result<Option<Vec<u32>>, Gap> {
     let selection =
         engine::ui_model::selection(widget, |at| mem.read_u32(at)).ok_or(Unread::Unreadable)?;

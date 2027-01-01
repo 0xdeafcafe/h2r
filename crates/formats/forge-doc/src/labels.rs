@@ -280,8 +280,8 @@ impl VolumeRow {
 /// The trigger volumes a census looks at, at most: more than any level has.
 pub const CENSUS_VOLUME_LIMIT: u32 = 1024;
 
-/// The most object names the engine reads (`cmp ax,280h`, `0x000bb765`).
-pub const CENSUS_NAME_LIMIT: u32 = 0x280;
+/// The most object names the engine reads.
+pub const CENSUS_NAME_LIMIT: u32 = map::limits::Limits::ENGINE.object_names as u32;
 
 impl FlagRow {
     /// The type of a flag that is not there for a match. No type the game

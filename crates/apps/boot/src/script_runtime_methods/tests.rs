@@ -290,6 +290,7 @@ fn callee(target: u32, cpu: &mut CpuAbi, n: u32, seed: u32) -> u32 {
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
 fn every_script_runtime_method_matches_the_original() {
+    let _retail = sim_objects::object_names::at(sim_objects::limits::ObjectLimits::RETAIL.names);
     let image = crate::callback_abi::image();
     let mut code = image.original();
     let mut ram = image.fixture_ram(WORLD..SIZE);

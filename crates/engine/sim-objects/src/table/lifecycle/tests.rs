@@ -257,6 +257,22 @@ fn new_map_clears_the_table_and_the_scene() {
     assert_eq!(h.calls.len(), 1 + 3 + 2 + 2);
 }
 
+/// Every name this build holds starts a map with no object, 1,351 (the last
+/// of Halo 3's `120_halo`) included, and nothing past them is written.
+#[test]
+fn new_map_empties_every_name() {
+    const NAMES: u32 = 0x0300_0000;
+    for names in [0x280, 0x800] {
+        let _names = crate::object_names::at(names);
+        let mut h = Scripted::new();
+        h.write_u32(global::TABLE_2D0, NAMES);
+        h.write_u32(NAMES + 4 * names, 0x1234);
+        block_on(new_map(&mut h, ENTRY));
+        assert!((0..names).all(|n| h.read_u32(NAMES + 4 * n) == u32::MAX));
+        assert_eq!(h.read_u32(NAMES + 4 * names), 0x1234);
+    }
+}
+
 #[test]
 fn the_lifecycle_impl_resets_and_invalidates() {
     let mut t = ObjectTable::new(4, OBJECT_NAME);

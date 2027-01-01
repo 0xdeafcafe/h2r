@@ -137,7 +137,7 @@ fn place<R: Read + Seek>(
     let mut names = take(&mut c.root, OBJECT_NAMES, OBJECT_NAME_STRIDE as usize)?;
     let first = names.bytes.len() / OBJECT_NAME_STRIDE as usize;
     let count = vehicles.bytes.len() / stride;
-    if first + 2 > 0x280 || layout.max_count.is_some_and(|max| count + 2 > max) {
+    if first + 2 > map::limits::Limits::ENGINE.object_names || layout.max_count.is_some_and(|max| count + 2 > max) {
         return Err(invalid("no room for Pelican vehicles"));
     }
     for (i, f) in flights.iter().enumerate() {

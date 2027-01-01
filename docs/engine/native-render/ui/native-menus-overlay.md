@@ -346,7 +346,7 @@ A model scene (type 7) is read at the sorted list (`ui_overlay::model::read`) an
 
 | Part | Read | Code |
 |---|---|---|
-| Objects | each non-empty name's first equal row of the scenario's object names (rows below 640), that row's handle when not the absent datum, in name order | `ui_overlay::model::objects` |
+| Objects | each non-empty name's first equal row of the scenario's object names (rows below `object_names::limit`), that row's handle when not the absent datum, in name order | `ui_overlay::model::objects` |
 | Lights | each non-empty light name's scenario row, then the first live light whose scenario light names it (`0x000c38e0`), in name order: the list `0x00165bc0` installs as the widget scene's visible lights (`V+0x10`); each read whole, pose and constants, as the main view's candidates | `ui_overlay::model::lights`, `scene_extract::lights::listed`, `OverlayModelView::lights` |
 | Camera | centre, viewport about the parent view (the sorted draw's argument) and field of view | `engine::ui_model::camera` |
 | Lens | `0x0002fb70`'s scales and offsets for the FOV and the record's viewport, as `0x0002fd90` stores them at `0x004b9e14` | `scene_extract::ui::UiModel::with_lens` |

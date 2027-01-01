@@ -14,9 +14,9 @@ use tags::bytes::i16_at;
 
 use super::*;
 
-/// The object names the engine reads at most (`cmp ax,280h`,
-/// `0x000bb765`; `map::scenario_layout::OBJECT_NAMES`).
-pub const OBJECT_NAME_LIMIT: usize = 640;
+/// The object names the engine reads at most. An Xbox export takes 640
+/// (`map::limits::Limits::RETAIL`).
+pub const OBJECT_NAME_LIMIT: usize = map::limits::Limits::ENGINE.object_names;
 /// An object or squad name's 32 bytes end in a NUL.
 const TEXT_LIMIT: usize = 31;
 /// A volume's name is a string ID, whose top byte is its length and stays
@@ -290,7 +290,7 @@ impl Scenario {
                         let n = self.names.len();
                         if n >= OBJECT_NAME_LIMIT {
                             return Err(Error::Refused(
-                                "the scenario has the 640 object names the engine reads",
+                                "the scenario has the 2,048 object names the engine reads",
                             ));
                         }
                         slots.push((n, None));

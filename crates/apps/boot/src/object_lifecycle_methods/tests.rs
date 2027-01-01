@@ -388,6 +388,7 @@ fn answer(c: &mut CpuAbi, n: u32) -> Vec<(u32, u32)> {
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
 fn object_lifecycle_matches_original_at_every_call_and_return() {
+    let _retail = sim_objects::object_names::at(sim_objects::limits::ObjectLimits::RETAIL.names);
     let image = crate::callback_abi::image();
     let mut code = image.original();
     let mut reached = BTreeSet::new();

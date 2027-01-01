@@ -54,7 +54,7 @@ const BLOCKS: &[Block] = &[
         name: "object_names",
         offset: 0x48,
         stride: 0x24,
-        limit: Some(640),
+        limit: Some(Limits::ENGINE.object_names as u32),
         marker: Marker::I16(0x22),
     },
     placement("scenery", 0x50, 0x5c, 6),

@@ -227,7 +227,7 @@ pub struct BlockDef {
 /// (E: `object_create` by name `0x000bb670`, `lea ecx,[eax+eax*8]` on
 /// `[scnr+0x4c]` at `0x000bb702`). Each entry names one placement: object
 /// type i16 at `+0x20`, placement index i16 at `+0x22` (-1: nothing is
-/// created, `0x000bb716`). At most 640 names (`cmp ax,280h`, `0x000bb765`).
+/// created, `0x000bb716`). At most [`crate::limits::Limits::object_names`].
 pub const OBJECT_NAMES: u32 = 0x48;
 /// Width of an object name element.
 pub const OBJECT_NAME_STRIDE: u32 = 0x24;

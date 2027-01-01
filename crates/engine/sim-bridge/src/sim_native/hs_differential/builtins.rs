@@ -605,6 +605,7 @@ enum Run {
 }
 
 fn compare_evaluators(run: Run) {
+    let _retail = sim_objects::object_names::at(sim_objects::limits::ObjectLimits::RETAIL.names);
     let Some(image) = Image::get() else { return };
     let catalog = Catalog::from_xbe(image.xbe).unwrap();
     // A static script per ported builtin, whose root is a call of it: the

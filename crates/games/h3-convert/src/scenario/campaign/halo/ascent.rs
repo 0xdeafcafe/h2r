@@ -12,7 +12,9 @@ use ziggurat::*;
 
 pub(super) const WAVE_SLOT: u32 = 4;
 const SPEAKER_SLOT: u32 = 5;
-const MAX_NAMES: usize = 0x280;
+/// The original's table: a door bound inside it is found at either size
+/// (`H2_POOLS`).
+const MAX_NAMES: usize = map::limits::Limits::RETAIL.object_names;
 const STRIDE: usize = OBJECT_NAME_STRIDE as usize;
 
 pub(super) struct Door {

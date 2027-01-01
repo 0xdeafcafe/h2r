@@ -61,8 +61,9 @@ source type to the node's type `+4`, with the same guard:
 - identity when the types match, the source is passthrough, or the
   destination is an object name;
 - an object destination converts only from an object name (`0x000bb760`,
-  table `0x004de2d0`, index `0..0x280`). Any other source passes the handle
-  unchanged;
+  table `0x004de2d0`, as long as
+  [`object_names::limit`](../../engine/sim-objects/object-update.md#object-names)).
+  Any other source passes the handle unchanged;
 - otherwise call `0x004f5770[dest*62 + source]`. `0x0020a1a0` fills the table,
   and nothing else writes to it (Ghidra xrefs: two readers plus the
   initialiser).

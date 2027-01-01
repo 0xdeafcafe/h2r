@@ -223,7 +223,7 @@ fn the_checksum_register_folds_every_size_in_retails_order_and_the_table_is_buil
     block_on(initialize(&mut h, &limits));
     let table = &cluster_tables(&limits)[0];
     let tables = [cluster::HEADS_BYTES, game_state::named_array_bytes(limits.slots as i32, table.element as i32), game_state::named_array_bytes(limits.slots as i32, 0)];
-    let pool = [objects_array(&limits).bytes(), heap_bytes(&limits), PHASE_BYTES, HANDLE_TABLE_BYTES];
+    let pool = [objects_array(&limits).bytes(), heap_bytes(&limits), PHASE_BYTES, 0xa00];
     let mut crc = 0xdead_beef_u32;
     for size in states().map(|s| s.array.bytes()).chain(pool).chain(tables).chain(tables) {
         for byte in size.to_le_bytes() {
@@ -237,7 +237,7 @@ fn the_checksum_register_folds_every_size_in_retails_order_and_the_table_is_buil
     assert_eq!(h.mem.read_u8(game_state::CRC_TABLE_READY), 1);
     assert_eq!(h.mem.read_u32(game_state::CRC_TABLE + 4), 0x7707_3096);
     // The stack words the checksum read its bytes from keep the last sizes.
-    assert_eq!(h.mem.read_u32(WORD), HANDLE_TABLE_BYTES);
+    assert_eq!(h.mem.read_u32(WORD), 0xa00);
     for frame in FRAMES {
         assert_eq!(h.mem.read_u32(cluster::Frame::at(frame).heads_size()), cluster::HEADS_BYTES);
     }
@@ -330,4 +330,30 @@ fn a_pool_past_the_handle_index_is_refused() {
     assert!(matches!(check_room(&h, &limits), Err(Refusal::NoRoom { .. })), "0x8000 slots and 1 MiB do not fit");
     let small = ObjectLimits::scaled(0x8000, 0x1000);
     assert!(matches!(check_room(&h, &small), Err(Refusal::Marks(marks::Refusal::TooManySlots(0x8000)))));
+}
+
+/// Halo 3's `120_halo` names 1,352 objects: the table has a place for each,
+/// and what comes after it starts past the last one.
+#[test]
+fn two_thousand_names_fit_between_the_phase_state_and_the_cluster_tables() {
+    let limits = ObjectLimits::RETAIL.with_names(0x800);
+    let used = 0x2_0000;
+    let mut h = host(used, 0x1_4000);
+    let s = block_on(initialize(&mut h, &limits));
+    assert_eq!((s.limits, s.marks), (limits, None));
+    assert_eq!(counts(&h), (0x800, 0x10_0000, vec![0x800; 4]), "the pool is retail's");
+    let names = h.mem.read_u32(global::OBJECT_HANDLE_TABLE.base);
+    assert_eq!(names, h.mem.read_u32(global::OBJECT_PHASE_STATE.base) + PHASE_BYTES);
+    assert_eq!(h.mem.read_u32(global::OBJECT_CLUSTERS_COLLIDEABLE.base), names + 4 * 0x800);
+    assert_eq!(arena_bytes(&limits), arena_bytes(&ObjectLimits::RETAIL) + 0x1600);
+    assert_eq!(h.mem.read_u32(global::GAME_STATE_USED.base), used + OBJECT_STATE.array.bytes() + arena_bytes(&limits));
+}
+
+#[test]
+fn a_block_without_room_for_the_names_keeps_640() {
+    let limits = ObjectLimits::RETAIL.with_names(0x800);
+    let used = GAME_STATE_SIZE - 0x1_4000 - OBJECT_STATE.array.bytes() - arena_bytes(&ObjectLimits::RETAIL) - 0x15fc;
+    let mut h = host(used, 0x1_4000);
+    let s = logging::gap::carry_on(|| block_on(initialize(&mut h, &limits)));
+    assert_eq!(s.limits, ObjectLimits::RETAIL);
 }

@@ -37,6 +37,7 @@ use agent_proto::{RpcError, code};
 use guest_layout::view::objects;
 use guest_layout::{DatumHandle, GuestMemory, MemFault};
 use serde_json::{Value, json};
+use sim_objects::object_names;
 
 use super::SimHandle;
 use super::calls::{self, Call};
@@ -48,10 +49,9 @@ const NAMES: u32 = map::scenario_layout::OBJECT_NAMES;
 const NAME_STRIDE: u32 = map::scenario_layout::OBJECT_NAME_STRIDE;
 const NAME_LEN: usize = 32;
 /// The engine's object name table: a pointer to one object handle per
-/// name index (`engine::hs_runtime::OBJECT_NAMES`, `object_from_name`).
+/// name index (`engine::hs_runtime::OBJECT_NAMES`, `object_from_name`), as
+/// long as [`object_names::limit`].
 pub const NAME_TABLE: u32 = 0x004d_e2d0;
-/// The table's length (`engine::hs_runtime::OBJECT_NAME_LIMIT`).
-pub const NAME_LIMIT: u32 = 0x280;
 
 /// A unit body's fields a sample reads (`guest_layout::Unit`).
 pub mod field {
@@ -140,7 +140,7 @@ pub fn name_index(m: &dyn GuestMemory, name: &str) -> Result<u32, RpcError> {
     }
     let count = m.u32(scenario + NAMES).map_err(fault)?;
     let first = m.u32(scenario + NAMES + 4).map_err(fault)?;
-    if count > NAME_LIMIT || (count > 0 && first == 0) {
+    if count > object_names::limit() || (count > 0 && first == 0) {
         return Err(RpcError::new(
             code::UNAVAILABLE,
             "the scenario's object names block is not valid",
@@ -174,7 +174,7 @@ pub fn name_index(m: &dyn GuestMemory, name: &str) -> Result<u32, RpcError> {
 /// The object handle the engine's name table holds for name `index`
 /// (`u32::MAX` when the object is not made).
 pub fn named_handle(m: &dyn GuestMemory, index: u32) -> Result<u32, RpcError> {
-    if index >= NAME_LIMIT {
+    if index >= object_names::limit() {
         return Ok(u32::MAX);
     }
     let table = m.u32(NAME_TABLE).map_err(fault)?;

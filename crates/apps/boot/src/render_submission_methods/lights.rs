@@ -628,7 +628,7 @@ pub(super) fn index_from_name(c: &mut CpuAbi, g: &mut Guest) -> Step {
     if sign(c) {
         return g.ret(c, 0);
     }
-    cmp16(c, c.ebx, 0x280);
+    cmp16(c, c.ebx, sim_objects::object_names::limit());
     if !less(c) {
         return g.ret(c, 0);
     }

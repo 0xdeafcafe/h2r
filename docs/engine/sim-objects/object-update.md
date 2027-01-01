@@ -335,7 +335,8 @@ The pool's storage is sized from `LIMITS` too ("Object storage").
 layers. `sim_objects::object_storage::initialize` is the plan: the order,
 the sizes (`arena_bytes`, one size function for the room check and every
 take), the stores and the clears, over `Operations`, which takes an
-`ObjectLimits`; the entry passes `LIMITS`.
+`ObjectLimits`; the entry passes `limits::running()`, which is `LIMITS`
+with this build's object names.
 `sim_bridge::sim_object_callouts::storage` is the ABI: `b67c0`'s frame
 (`push ecx` at `E-4`, the return addresses), the registers of each guest
 call and every fallback. Everything comes from the game-state block
@@ -349,7 +350,7 @@ call and every fallback. Everything comes from the game-state block
 | body heap `[0x4de2ec]` | `game_state_pool_new(0x100000)` (`123dd0`) | `heap_bytes` |
 | phase state `[0x4de2f4]` | `0x84` bytes, cleared | fixed |
 | marks' words `0x4de2f8..0x4e0300` | cleared | fixed (retail's array) |
-| handle table `[0x4de2d0]` | `0xa00` bytes (640 words) | fixed |
+| handle table `[0x4de2d0]` | `0xa00` bytes (640 words) | `names` ("Object names") |
 | cluster tables `[0x4de2e0]`, `[0x4de2d4]` | `1cabc0`: `0x800` bytes of heads, `cluster <name>` and `<name> cluster` arrays of `0x800` | heads fixed; both arrays `slots` |
 | a raised pool's marks | none | `4 * slots`, the block's last take |
 
@@ -383,10 +384,11 @@ Past retail's size the entry first checks the block
 initialisers have taken theirs): the pool's bytes
 (`object_storage::arena_bytes`, with `data_new`'s and
 `game_state_pool_new`'s rounding) against `0x3fe000 - used - top`, and
-the marks at the cursor against `marks::check`. A refusal logs one gap
-and the pool is made at `RETAIL`. A raised pool's marks are installed
+a raised pool's marks at the cursor against `marks::check`. A refusal logs
+one gap and the storage is made at `RETAIL`. A raised pool's marks are installed
 (`marks::install`); at `RETAIL` the entry resets them to retail's array.
-`LIMITS` is `RETAIL`, so only the tests reach the raised path.
+`LIMITS` is `RETAIL`, so only the tests raise the pool; the game raises
+`names`.
 
 At `RETAIL` the entry matches the lifted body, which runs `d4830`, its
 callbacks and both `1cabc0` calls (`the_typed_objects_initialize_matches_b67c0`:
@@ -396,6 +398,37 @@ tests in `object_storage::tests` run the plan over a fake host, with
 place, a block without room, the state arrays' order and sizes (`0x354`,
 `0x2120`, `0x9310`, `0x4454`), an unknown or empty table row, and another
 allocator.
+
+## Object names
+
+A scenario names its objects by index, and `[0x4de2d0]` holds each name's
+object or -1. `sim_objects::object_names::limit()` is the table's length:
+2,048, and 640 (the original's) under `H2_POOLS=original`. Both numbers are
+`map::limits::Limits::object_names`, which the editors, the converters and
+the Xbox export read too. Halo 3's `120_halo` names 1,352 objects.
+
+| Guest | What it does with a name | Here |
+|---|---|---|
+| `b67c0` | takes the table from the game-state block | `object_storage::initialize` |
+| `b69d0` | fills it with -1 for a new map | `table::lifecycle::new_map` |
+| `bf050` | claims a name, with no bound of its own | `boot::object_queries`; past the table nothing is written, the object stays unnamed and the log says so |
+| `bf090` | gives a name back: a walk over the scenario's count | `boot::object_state_methods`; stops at the table's end |
+| `bb760` | the object of a name | `boot::object_state_methods`; for scripts `engine::hs_runtime` |
+| `bb670`, `bf0f0` | create a named placement | `boot::object_lifecycle_methods` |
+| `20a130`, `29fd80`, `29fdd0` | an object list of a name; create anew; destroy | `boot::script_runtime_methods` |
+| `c38e0` | the light of a name | `boot::render_submission_methods`; for menus `render_bridge::native_hud` |
+| `11c380` | the object a trigger volume is attached to | `sim_collision_bridge::clusters::locations`, `engine::hs_runtime`, `engine::players_seam` |
+
+An image with the whole game in it (`H2_LIFT_PRUNE=0`, the device packages)
+holds the originals of the `boot` rows, which stop at 640. Boot installs
+ours over them (`install_object_name_methods`), except under
+`H2_POOLS=original`.
+
+The table takes `0x1600` bytes more of the block than the original's, which
+has [room for it](../pool-sizes/notes/2027-01-01-game-state-block-room.md).
+Without room, `b67c0` makes 640 and `object_names::keep_retail` stops every
+reader there. A test against a lifted body holds
+`object_names::at(ObjectLimits::RETAIL.names)` while it runs.
 
 ## Visit marks
 

@@ -103,10 +103,8 @@ pub fn inside(m: &dyn GuestMemory, st: &Stores<'_>, id: u32, unit: u32) -> Resul
         }
         None
     } else {
-        if !(0..0x280).contains(&name) {
-            return Ok(false);
-        }
-        let handle = m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(u32::from(name as u16) * 4))?;
+        let Some(name) = sim_objects::object_names::index(name) else { return Ok(false) };
+        let handle = m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(name * 4))?;
         if handle == NONE {
             return Ok(false);
         }

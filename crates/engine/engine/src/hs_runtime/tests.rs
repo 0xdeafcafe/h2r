@@ -5,7 +5,7 @@ use guest_layout::testing::FakeGuest;
 const TIME: u32 = 0x0052_0000;
 const SEEDS: u32 = 0x0052_1000;
 const GAME: u32 = 0x0052_2000;
-const NAMES: u32 = 0x0052_3000;
+const NAMES: u32 = 0x0053_0000;
 const VARS: u32 = 0x0052_4000;
 const DESCRIPTORS: u32 = 0x0052_5000;
 const L: u32 = 0x0060_0000;
@@ -67,7 +67,7 @@ fn guest() -> FakeGuest {
         .map(TIME, 0x1000)
         .map(SEEDS, 0x1000)
         .map(GAME, 0x2000)
-        .map(NAMES, 0x1000)
+        .map(NAMES, 0x2000)
         .map(VARS, 0x1000)
         .map(DESCRIPTORS, 0x1000)
         .map(BODIES, 0x1000);
@@ -104,12 +104,24 @@ fn the_clock_the_sleep_gate_and_the_seed_come_from_the_game() {
 }
 
 #[test]
+fn an_object_name_is_found_up_to_the_table_end() {
+    let mut g = guest();
+    g.put_u32(NAMES + 4 * 1351, 0x8765_4321);
+    let mut e = engine(&mut g);
+    let _ours = sim_objects::object_names::at(0x800);
+    assert_eq!(e.object_from_name(1351), 0x8765_4321);
+    assert_eq!(e.object_from_name(0x800), u32::MAX);
+    let _retail = sim_objects::object_names::at(0x280);
+    assert_eq!(e.object_from_name(1351), u32::MAX);
+    assert_eq!(e.object_from_name(0x280), u32::MAX);
+}
+
+#[test]
 fn object_names_and_types_read_the_guest_tables() {
     let mut g = guest();
     let mut e = engine(&mut g);
     assert_eq!(e.object_from_name(3), 0x1234_5678);
     assert_eq!(e.object_from_name(-1), u32::MAX);
-    assert_eq!(e.object_from_name(0x280), u32::MAX);
     assert_eq!(e.object_type(0x8001_0001), Some(1));
     assert_eq!(e.object_type(0x8000_0000), Some(0));
     assert_eq!(e.object_type(0x7fff_0001), None, "the wrong salt");

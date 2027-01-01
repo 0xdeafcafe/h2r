@@ -289,6 +289,7 @@ fn calling_helpers_match_the_guest() {
             c.edx = POINT;
             put_vector(m, POINT, [rng.eighths(12), rng.eighths(12), rng.eighths(12)]);
         });
+        let _retail = sim_objects::object_names::at(sim_objects::limits::ObjectLimits::RETAIL.names);
         sweep!(oracle, image, "placement apply", 256u32, placement_apply, |c: &mut CpuAbi, m: &mut Ram<'_>, rng: &mut Rng| {
             c.eax = rng.below(8) | (rng.next() & 0xffff_0000) * u32::from(rng.chance(4));
             c.ebx = DEST;

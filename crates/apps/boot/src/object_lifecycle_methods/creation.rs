@@ -1,6 +1,7 @@
 //! Named objects use signed name and placement indices. Replacement frees
 //! the name first and assigns a fresh serial number to the old object.
 use super::*;
+use sim_objects::object_names;
 
 const NAMES: u32 = 0x4de2d0;
 
@@ -15,11 +16,11 @@ pub(super) fn object_new_by_name(pc: u32, c: &mut CpuAbi, m: &mut Guest) -> Step
         logic_flags(c, name as u32);
         push(c, m, c.edi)?;
         if name >= 0 {
-            cmp16(c, name as u16, 640);
+            cmp16(c, name as u16, object_names::limit() as u16);
         }
-        if (0..640).contains(&name) {
+        if let Some(name) = object_names::index(name) {
             c.edx = m.u32(NAMES)?;
-            c.ecx = name as u32;
+            c.ecx = name;
             c.edi = m.u32(c.edx.wrapping_add(c.ecx * 4))?;
         } else {
             c.edi = c.ebp;
@@ -120,11 +121,11 @@ pub(super) fn object_new_from_scenario_internal(pc: u32, c: &mut CpuAbi, m: &mut
             if name != 0xffff {
                 logic_flags(c, name as i16 as u32);
                 if (name as i16) >= 0 {
-                    cmp16(c, name, 640);
+                    cmp16(c, name, object_names::limit() as u16);
                 }
-                if name < 640 {
+                if let Some(name) = object_names::index(name as i16) {
                     c.ecx = m.u32(NAMES)?;
-                    c.eax = u32::from(name);
+                    c.eax = name;
                     let handle = m.u32(c.ecx.wrapping_add(c.eax * 4))?;
                     cmp(c, handle, NONE);
                     if handle != NONE {

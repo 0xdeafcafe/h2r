@@ -573,8 +573,9 @@ problem `MapId` solves ([maps.md](../../formats/content/maps.md) section 5).
 
 Read in the XBE (**E**) unless marked:
 
-- **Scenario object names** (`scnr+0x48`, stride `0x24`, at most 640:
-  `cmp ax,280h` at `0x000bb765` and five other lookups). `object_create`
+- **Scenario object names** (`scnr+0x48`, stride `0x24`, at most
+  [2,048](../../engine/sim-objects/object-update.md#object-names); 640 on
+  an Xbox: `cmp ax,280h` at `0x000bb765` and five other lookups). `object_create`
   by name (`0x000bb670`, stride from `lea ecx,[eax+eax*8]` at
   `0x000bb702`) reads the object type (i16 `+0x20`, an index into the
   type table `0x00468630`) and the placement index (i16 `+0x22`); -1
@@ -720,7 +721,7 @@ and recordings. The compiled script holds the thing's index, never its text
 
 - **Rename** writes the text in the entry the placement already has, so
   scripts compiled before still find the object.
-- **Name an object that has none** appends an entry, up to the 640 the
+- **Name an object that has none** appends an entry, up to the 2,048 the
   engine reads. It takes an entry with that text that names nothing,
   when there is one.
 - **Take a name off** leaves its entry in the block, naming nothing (-1):

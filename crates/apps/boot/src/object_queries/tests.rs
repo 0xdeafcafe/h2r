@@ -412,3 +412,34 @@ fn a_cyclic_parent_chain_faults() {
         "{result:?}"
     );
 }
+
+/// The last name of Halo 3's `120_halo` is claimed; the first one past the
+/// table writes nothing there, and its object stays unnamed.
+#[test]
+fn a_name_is_claimed_up_to_the_table_end() {
+    const NAMES: u32 = 0x63_0000;
+    const HANDLE: u32 = 0xabcd_0000;
+    const PAST: u32 = 0x800;
+    let _ours = object_names::at(PAST);
+    for (name, claimed) in [(1351, true), (PAST, false)] {
+        let mut m = Guest::new();
+        for (at, len) in [(0x4d_e000, 0x1000), (0x4e_0000, 0x1000), (DATA.0, DATA.1 - DATA.0), (NAMES, 0x3000)] {
+            m.map_zeroed(at, len, Permissions::RW).unwrap();
+        }
+        for (at, v) in [
+            (OBJECTS, 0x611000),
+            (0x611044, 0x612000),
+            (0x612008, OBJECT),
+            (OBJECT + 0xac, 0xffff),
+            (NAME_LIST, NAMES),
+            (NAMES + 4 * name, u32::MAX),
+        ] {
+            m.set_u32(at, v).unwrap();
+        }
+        let mut cpu = CpuAbi { ecx: name, edx: HANDLE, esp: SP, ..Default::default() };
+        name_list_add(&mut cpu, &mut m).unwrap();
+        assert_eq!(cpu.esp, SP + 4, "{name}");
+        assert_eq!(m.u32(NAMES + 4 * name).unwrap(), if claimed { HANDLE } else { u32::MAX }, "{name}");
+        assert_eq!(m.u32(OBJECT + 0xac).unwrap(), if claimed { name } else { 0xffff }, "{name}");
+    }
+}

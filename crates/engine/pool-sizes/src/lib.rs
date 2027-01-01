@@ -13,7 +13,8 @@
 //! made at the same sizes; [`fingerprint`] names them.
 //!
 //! [`outside`] is where a pool past the original's size lives, and how it
-//! travels with the game-state block.
+//! travels with the game-state block. The table of named objects is the one
+//! larger size in the block itself.
 
 pub mod outside;
 
@@ -46,6 +47,7 @@ pub enum Pool {
     PhysicsParts = 20,
     PhysicsPages = 21,
     Decals = 22,
+    ObjectNames = 23,
 }
 
 /// What a row counts.
@@ -90,8 +92,15 @@ const fn held(pool: Pool, name: &'static str, what: &'static str, size: u32, uni
     Row { pool, name, what, original: size, here: size, unit, drawn: false, held: Some(why) }
 }
 
+/// A scenario's object names that have an object: the original's and this
+/// build's (`map::limits`, which the editors and the converters read).
+const NAMES: (u32, u32) = {
+    use map::limits::Limits;
+    (Limits::RETAIL.object_names as u32, Limits::ENGINE.object_names as u32)
+};
+
 /// Every pool a running game fills, in [`Pool`]'s order.
-pub const TABLE: [Row; 22] = [
+pub const TABLE: [Row; 23] = [
     raised(Pool::Actors, "actors", "Characters thinking", 256, 512, false),
     raised(Pool::Props, "props", "Things characters know of", 256, 512, false),
     raised(Pool::PropRefs, "prop_refs", "What each character knows", 1024, 2048, false),
@@ -109,11 +118,12 @@ pub const TABLE: [Row; 22] = [
     raised(Pool::ParticleSystems, "particle_systems", "Particle systems", 128, 4096, true),
     raised(Pool::ParticleLocations, "particle_locations", "Places particles come from", 256, 4096, true),
     raised(Pool::Lights, "lights", "Lights", 350, 5600, true),
-    held(Pool::Objects, "objects", "Objects of every kind", 2048, Unit::Things, "its memory is in the game-state block, whose free room is not measured"),
-    held(Pool::ObjectMemory, "object_memory", "Object memory", 0x10_0000, Unit::Bytes, "it is in the game-state block, whose free room is not measured"),
+    held(Pool::Objects, "objects", "Objects of every kind", 2048, Unit::Things, "its memory is in the game-state block, and no larger size is fitted to the room there"),
+    held(Pool::ObjectMemory, "object_memory", "Object memory", 0x10_0000, Unit::Bytes, "it is in the game-state block, and no larger size is fitted to the room there"),
     held(Pool::PhysicsParts, "components", "Physics parts", 512, Unit::Things, "no run has measured how full it gets, or its memory"),
     raised_pages(Pool::PhysicsPages, "havok_pages", "Physics memory", 0x76, 4 * 0x76),
     held(Pool::Decals, "decals", "Decals", 1024, Unit::Things, "not asked for: no larger size is written"),
+    raised(Pool::ObjectNames, "object_names", "Named objects", NAMES.0, NAMES.1, false),
 ];
 
 /// Bytes of a physics memory page.
@@ -215,6 +225,7 @@ mod tests {
         assert_eq!(Sizes::from_setting(Some(" Original ")), Sizes::Original);
         assert_eq!(Sizes::Original.of(Pool::Actors), 256);
         assert_eq!(Sizes::Here.of(Pool::Actors), 512);
+        assert_eq!((Sizes::Original.of(Pool::ObjectNames), Sizes::Here.of(Pool::ObjectNames)), (640, 2048));
         assert_ne!(Sizes::Original.fingerprint(), Sizes::Here.fingerprint());
     }
 }
