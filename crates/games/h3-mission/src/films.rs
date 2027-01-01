@@ -55,6 +55,7 @@ const ANIMATE: &str = "cinematic_scripting_create_and_animate_cinematic_object";
 const STAND: &str = "cinematic_scripting_create_and_animate_object_no_animation";
 const DESTROY: &str = "cinematic_scripting_destroy_object";
 const FADE: &str = "cinematic_scripting_fade_out";
+const ON: &str = "texture_camera_on";
 
 /// What the import made of an actor.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +107,9 @@ pub(crate) struct Stage {
     shown_again: BTreeSet<u32>,
     /// The calls that hide one nobody sees.
     idle: BTreeSet<u32>,
+    /// The call that turns on the camera of a film's screens, with the
+    /// screens the film takes away in the end and never put up.
+    awaited: BTreeMap<u32, Vec<String>>,
 }
 
 impl Films {
@@ -317,6 +321,40 @@ fn film_of(root: &Expr) -> Option<usize> {
     })
 }
 
+/// The screens each film counts on, by the first call that turns their camera
+/// on. Crow's Nest's first film removes the wall screen Lord Hood is on, and
+/// nothing on the disc says who put it there.
+fn awaited(program: &Program) -> BTreeMap<u32, Vec<String>> {
+    #[derive(Default)]
+    struct Seen<'a> {
+        on: Option<(usize, u32)>,
+        made: BTreeSet<&'a str>,
+        gone: Vec<&'a str>,
+    }
+    let mut films: BTreeMap<usize, Seen<'_>> = BTreeMap::new();
+    for script in &program.scripts {
+        let (Some(film), Some((_, scene))) = (film_of(&script.root), scene(&script.root)) else { continue };
+        let seen = films.entry(film).or_default();
+        for e in script.root.walk().filter(|e| e.kind == Kind::Builtin) {
+            let object = e.args.first().and_then(|a| a.name.as_deref());
+            match (e.name.as_deref(), object) {
+                (Some(ON), _) if seen.on.is_none_or(|(first, _)| scene < first) => seen.on = Some((scene, e.id.0)),
+                (Some("object_create" | "object_create_anew"), Some(object)) => {
+                    seen.made.insert(object);
+                }
+                (Some("object_destroy"), Some(object)) if !seen.gone.contains(&object) => seen.gone.push(object),
+                _ => {}
+            }
+        }
+    }
+    let counted_on = |seen: Seen<'_>| {
+        let (_, on) = seen.on?;
+        let screens: Vec<_> = seen.gone.iter().filter(|o| !seen.made.contains(*o)).map(|o| (*o).to_owned()).collect();
+        (!screens.is_empty()).then_some((on, screens))
+    };
+    films.into_values().filter_map(counted_on).collect()
+}
+
 /// The actor a call asks for by its name.
 pub fn asked(e: &Expr) -> Option<&str> {
     let name = e.name.as_deref()?;
@@ -335,7 +373,7 @@ impl Stage {
             let (Some(scene), Some(shot)) = (scene_of(scene), number(shot)) else { continue };
             shots.entry(scene).or_default().entry(shot).or_default().push(&script.root);
         }
-        let mut stage = Self::default();
+        let mut stage = Self { awaited: awaited(program), ..Self::default() };
         for (scene, shots) in shots {
             // Who is in the scene by then, and whether he is hidden.
             let mut there: BTreeMap<usize, bool> = BTreeMap::new();
@@ -449,6 +487,11 @@ pub fn rewrite<'a>(t: &mut Translator<'a>, name: &str, e: &'a Expr, frame: Optio
                 Some(object) => statement(Node::call("object_destroy", [Node::name(object)])),
                 None => t.nowhere(e),
             }
+        }
+        (ON, []) => {
+            let screens = films.stage.awaited.get(&e.id.0)?.iter();
+            let there = screens.filter(|screen| names.value("object_name", screen).is_some());
+            statement(Node::begin(there.map(|screen| Node::call("object_create_anew", [Node::name(screen)]))))
         }
         ("object_hide", [_, _]) if films.stage.idle.contains(&e.id.0) => statement(Node::Nothing),
         (get, [_]) if get.starts_with("cinematic_object_get") => {

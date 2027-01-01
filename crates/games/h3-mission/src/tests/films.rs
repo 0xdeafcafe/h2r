@@ -89,6 +89,10 @@ fn filmed(films: Films) -> (BTreeMap<String, String>, Block) {
         shot(1, vec![hides("guard"), hides("gate"), void("sleep", vec![short(20)])]),
         shot(2, vec![plays(0, "guard", "stops"), hides("gate"), gone]),
     ];
+    played(films, scripts)
+}
+
+fn played(films: Films, scripts: Vec<Source>) -> (BTreeMap<String, String>, Block) {
     let program = Program { scripts, globals: Vec::new() };
     let halo2 = halo2_with(FILMING);
     let mut names = names();
@@ -190,4 +194,22 @@ fn a_film_s_screens_show_what_their_own_camera_sees() {
     let off = "(if (> h3_screen 0) (pvs_clear)) (set h3_screen 0) (texture_camera_off)";
     assert!(texts["shot_1"].contains(off), "{}", texts["shot_1"]);
     assert_eq!(texts["h3_screens"], format!("(script continuous h3_screens (if (= h3_screen 1) {aim}))"));
+}
+
+#[test]
+fn the_screen_a_film_takes_down_is_up_when_its_camera_goes_on() {
+    let on = || void("texture_camera_on", vec![]);
+    let object = |name: &str| named("object_name", name);
+    let scripts = vec![
+        shot(0, vec![on(), void("sleep", vec![short(30)])]),
+        shot(1, vec![void("object_create_anew", vec![object("crate_b")]), on()]),
+        shot(2, vec![
+            void("object_destroy", vec![object("crate_a")]),
+            void("object_destroy", vec![object("crate_b")]),
+        ]),
+    ];
+    let texts = played(films(), scripts).0;
+    assert!(texts["shot_0"].contains(r#"(object_create_anew "crate_a") (sleep 30)"#), "{}", texts["shot_0"]);
+    assert!(!texts["shot_0"].contains("crate_b"), "the film puts that one up itself");
+    assert!(!texts["shot_1"].contains("crate_a"), "only once");
 }
