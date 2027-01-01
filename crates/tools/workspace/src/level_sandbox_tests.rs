@@ -243,6 +243,7 @@ fn fixture(name: &str) -> Fx {
                 gain: 0,
                 time_ms: 100,
                 mouth: Vec::new(),
+                facial: Vec::new(),
                 chunks: vec![vec![7; 0x48]],
             }],
         }],

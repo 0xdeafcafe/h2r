@@ -12,7 +12,9 @@
 //! (`0x38`), scale (`0x14`), the range count `u32`; per range its name, its
 //! parameters (10) and its permutation count; per permutation its name, skip
 //! fraction `i16`, gain `i8`, time `u16`, mouth curve and chunk count; each
-//! chunk. Names and byte runs are a `u32` length then the bytes.
+//! chunk. Names and byte runs are a `u32` length then the bytes. Version 2
+//! has each permutation's facial sequence after its mouth curve, and only a
+//! sound with one is written so: the others keep the bytes they are stored in.
 
 use std::collections::HashMap;
 
@@ -23,6 +25,8 @@ use crate::sounds::{Error, Result};
 
 const MAGIC: &[u8; 4] = b"H1SD";
 const VERSION: u32 = 1;
+/// The version of a sound with a facial sequence.
+const FACIAL: u32 = 2;
 
 fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
@@ -37,9 +41,10 @@ impl ConvertedSound {
     /// The payload form ([module docs](self)). The promotion is not part of
     /// it: it is the stored tag's own fields.
     pub fn to_payload(&self) -> Vec<u8> {
+        let has_facial = self.ranges.iter().flat_map(|r| &r.permutations).any(|p| !p.facial.is_empty());
         let mut out = Vec::new();
         out.extend_from_slice(MAGIC);
-        put_u32(&mut out, VERSION);
+        put_u32(&mut out, if has_facial { FACIAL } else { VERSION });
         out.extend_from_slice(&self.header);
         out.extend_from_slice(&self.playback);
         out.extend_from_slice(&self.scale);
@@ -54,6 +59,9 @@ impl ConvertedSound {
                 out.push(p.gain as u8);
                 out.extend_from_slice(&p.time_ms.to_le_bytes());
                 put_bytes(&mut out, &p.mouth);
+                if has_facial {
+                    put_bytes(&mut out, &p.facial);
+                }
                 put_u32(&mut out, p.chunks.len() as u32);
                 for c in &p.chunks {
                     put_bytes(&mut out, c);
@@ -70,7 +78,7 @@ impl ConvertedSound {
             return Err(Error::Invalid("not a sound payload".into()));
         }
         let v = r.u32()?;
-        if v != VERSION {
+        if ![VERSION, FACIAL].contains(&v) {
             return Err(Error::Invalid(format!("sound payload version {v}")));
         }
         let mut header = [0u8; snd::LEN];
@@ -91,6 +99,7 @@ impl ConvertedSound {
                 let gain = r.take(1)?[0] as i8;
                 let time_ms = u16::from_le_bytes(r.take(2)?.try_into().expect("2"));
                 let mouth = r.run()?.to_vec();
+                let facial = if v == FACIAL { r.run()?.to_vec() } else { Vec::new() };
                 let mut chunks = Vec::new();
                 for _ in 0..r.u32()? {
                     chunks.push(r.run()?.to_vec());
@@ -101,6 +110,7 @@ impl ConvertedSound {
                     gain,
                     time_ms,
                     mouth,
+                    facial,
                     chunks,
                 });
             }
@@ -248,6 +258,7 @@ mod tests {
                     gain: 0,
                     time_ms: 10,
                     mouth: Vec::new(),
+                    facial: Vec::new(),
                     chunks: vec![a.clone(), b.clone(), a.clone()],
                 }],
             }],
@@ -284,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_sound_survives_its_payload() {
-        let s = ConvertedSound {
+        let mut s = ConvertedSound {
             header: [3; snd::LEN],
             playback: [4; 0x38],
             scale: [5; 0x14],
@@ -298,6 +309,7 @@ mod tests {
                         gain: -3,
                         time_ms: 900,
                         mouth: vec![1, 2],
+                        facial: Vec::new(),
                         chunks: vec![vec![9; 40], vec![8; 4]],
                     },
                     PermutationOut {
@@ -306,6 +318,7 @@ mod tests {
                         gain: 0,
                         time_ms: 0,
                         mouth: Vec::new(),
+                        facial: Vec::new(),
                         chunks: Vec::new(),
                     },
                 ],
@@ -318,5 +331,11 @@ mod tests {
         let mut extra = p.clone();
         extra.push(0);
         assert!(ConvertedSound::from_payload(&extra).is_err());
+
+        assert_eq!(p[4], 1, "a sound with no facial sequence keeps its bytes");
+        s.ranges[0].permutations[1].facial = vec![5, 6, 7];
+        let p = s.to_payload();
+        assert_eq!(p[4], 2);
+        assert_eq!(ConvertedSound::from_payload(&p).unwrap(), s);
     }
 }

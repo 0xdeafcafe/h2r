@@ -86,6 +86,10 @@ pub struct PermutationOut {
     pub time_ms: u16,
     /// The authored 30 Hz mouth aperture curve.
     pub mouth: Vec<u8>,
+    /// The facial sequence, as the game has it
+    /// (docs/formats/tags/sound.md, "Extra infos and mouth curves"). Empty:
+    /// none.
+    pub facial: Vec<u8>,
     /// The samples, cut into chunks of at most [`CHUNK_LEN`].
     pub chunks: Vec<Vec<u8>>,
 }
@@ -189,15 +193,15 @@ impl ConvertedSound {
             let n = gestalt.push(blocks::IMPORT_NAMES, &id.to_le_bytes(), true);
             index16("import name", n)
         };
-        let curves: Vec<_> = self
+        let mouths: Vec<_> = self
             .ranges
             .iter()
             .flat_map(|r| r.permutations.iter())
-            .map(|p| p.mouth.as_slice())
+            .map(|p| (p.mouth.as_slice(), p.facial.as_slice()))
             .collect();
-        let has_mouth = curves.iter().any(|curve| !curve.is_empty());
+        let has_mouth = mouths.iter().any(|(curve, facial)| !curve.is_empty() || !facial.is_empty());
         if has_mouth {
-            let index = crate::sounds::mouth::add(&curves, gestalt, set)?;
+            let index = crate::sounds::mouth::add(&mouths, gestalt, set)?;
             put_u16(&mut header, snd::EXTRA_INFO, index);
         }
         let mut descriptor = 0;

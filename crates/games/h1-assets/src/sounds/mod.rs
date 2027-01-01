@@ -27,7 +27,7 @@ pub mod convert;
 pub mod decode;
 pub mod h1;
 pub mod looping;
-pub use tag_writers::sounds::{gestalt, merge, payload, repo};
+pub use tag_writers::sounds::{gestalt, merge, mouth, payload, repo};
 pub mod store;
 
 pub use convert::{ConvertedSound, convert_sound, install_sounds};

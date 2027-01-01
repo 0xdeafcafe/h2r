@@ -20,9 +20,11 @@ use std::io::{Read, Seek};
 
 use h1_assets::models::{Converted, SELF_ID};
 use h1_assets::sounds::convert::{CHUNK_LEN, ConvertedSound, PermutationOut, RangeOut, snd};
+use h1_assets::sounds::mouth::MOST_PERMUTATIONS;
 use h1_assets::sounds::looping::{Detail, Looping, SNDE_LEN, Track};
 use h1_store::key::Game;
 use h1_store::{Built, Inputs, InputsHash, Outcome, Refs};
+use h3_map::mouth::{Face, PHONEMES};
 use h3_map::resource::{MapSet, Play, Zone};
 use h3_map::sound::{Chunk, Gestalt, Permutation, Sound, XMA2, available_samples};
 use h3_map::tag::{Struct, Tag, TagRef};
@@ -43,7 +45,8 @@ pub const BLOCK_FRAMES: usize = 64;
 /// (`audio::adpcm`), the payload (`h1_assets::sounds`) or the tag layout
 /// (`h1_store::Built`). The import's sound memo keys on it, not on the
 /// import's converter version, so a sound met again is not decoded again
-/// (docs/games/h3/import.md, "Sound and bitmap memos").
+/// (docs/games/h3/import.md, "Sound and bitmap memos"). A line's mouths are
+/// part of the source, so a sound without them keeps its memo.
 pub const OUTPUT_VERSION: u32 = 1;
 
 const SND: FourCC = FourCC(*b"snd!");
@@ -367,6 +370,44 @@ pub fn decode(
     Ok(pcm)
 }
 
+/// A face's shapes as the facial sequence Halo 2 plays
+/// (docs/formats/tags/sound.md, "Extra infos and mouth curves"): a track for
+/// each phoneme, which is a frame of the speaker's `phonemes` clip
+/// (`h3_convert::faces`), with a key wherever its weight changes. Empty for
+/// one with more keys than Halo 2 counts.
+pub fn facial_sequence(face: &Face) -> Vec<u8> {
+    /// The version the engine reads, and its keys' units.
+    const VERSION: u16 = 0x96c;
+    const SECONDS: f32 = 0.001;
+    const WEIGHT: f32 = 10_000.0;
+    let (mut tracks, mut keys) = (Vec::new(), Vec::new());
+    let mut count = 0usize;
+    for phoneme in 0..PHONEMES {
+        let weights: Vec<f32> = face.keys.iter().map(|k| k.weight(phoneme)).collect();
+        let first = count;
+        for (i, key) in face.keys.iter().enumerate() {
+            // A key that says none beside others that do is only a longer file.
+            let near = &weights[i.saturating_sub(1)..(i + 2).min(weights.len())];
+            if near.iter().all(|w| *w == 0.0) {
+                continue;
+            }
+            keys.extend_from_slice(&key.ms.to_le_bytes());
+            keys.extend_from_slice(&((weights[i] * WEIGHT).round() as i16).to_le_bytes());
+            count += 1;
+        }
+        let (Ok(own), Ok(first)) = (i16::try_from(count - first), i16::try_from(first)) else { return Vec::new() };
+        tracks.extend_from_slice(&own.to_le_bytes());
+        tracks.extend_from_slice(&first.to_le_bytes());
+    }
+    let mut out = (PHONEMES as i16).to_le_bytes().to_vec();
+    out.extend_from_slice(&VERSION.to_le_bytes());
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(&SECONDS.to_le_bytes());
+    out.extend_from_slice(&tracks);
+    out.extend_from_slice(&keys);
+    out
+}
+
 /// The Halo 2 sound of `s` from its decoded permutations (`pcm[range][k]`).
 pub fn from_pcm(s: &Sound, pcm: Vec<Vec<xma::Pcm>>) -> Result<SoundOut> {
     let what = |w: String| Error::Invalid(format!("{}: {w}", s.name));
@@ -384,6 +425,8 @@ pub fn from_pcm(s: &Sound, pcm: Vec<Vec<xma::Pcm>>) -> Result<SoundOut> {
             s.ranges.len()
         )));
     }
+    let takes: usize = s.ranges.iter().map(|r| r.permutations.len()).sum();
+    let has_room = takes <= MOST_PERMUTATIONS;
     let source_rate = s.codec.hz()?;
     let (rate_code, rate) = stored_rate(source_rate);
     let mut report = SoundReport {
@@ -450,7 +493,8 @@ pub fn from_pcm(s: &Sound, pcm: Vec<Vec<xma::Pcm>>) -> Result<SoundOut> {
                 skip_fraction: p.skip_fraction,
                 gain: p.gain,
                 time_ms: u16::try_from(frames as u64 * 1000 / u64::from(rate)).unwrap_or(u16::MAX),
-                mouth: Vec::new(),
+                mouth: if has_room { p.mouth.curve.clone() } else { Vec::new() },
+                facial: p.mouth.face.as_ref().filter(|_| has_room).map(facial_sequence).unwrap_or_default(),
                 chunks: adpcm.chunks(CHUNK_LEN).map(<[u8]>::to_vec).collect(),
             });
         }
@@ -459,6 +503,9 @@ pub fn from_pcm(s: &Sound, pcm: Vec<Vec<xma::Pcm>>) -> Result<SoundOut> {
             parameters,
             permutations,
         });
+    }
+    if !has_room && s.ranges.iter().flat_map(|r| &r.permutations).any(|p| !p.mouth.is_empty()) {
+        report.notes.push(format!("{takes} takes, and Halo 2 moves a mouth for {MOST_PERMUTATIONS}: none of them does"));
     }
     let channels = stored_channels.unwrap_or(match s.codec.channels()? {
         1 => 1,
@@ -790,6 +837,9 @@ pub(crate) fn sound_fingerprint(s: &Sound, resource: &[u8], converter: u32) -> I
                 .source(&[p.gain as u8])
                 .source(&p.sample_size.to_le_bytes())
                 .source(&(p.chunks.len() as u64).to_le_bytes());
+            if !p.mouth.is_empty() {
+                hash = hash.source(&p.mouth.curve).source(&p.mouth.face.as_ref().map(facial_sequence).unwrap_or_default());
+            }
             for c in &p.chunks {
                 hash = hash.source(&c.offset.to_le_bytes())
                     .source(&c.size.to_le_bytes())
@@ -808,6 +858,8 @@ pub struct SoundSource {
     key: TagKey,
     sound: Sound,
     resource: Vec<u8>,
+    /// Why its mouths are left out, when they can't be read.
+    mouthless: Option<String>,
 }
 
 impl SoundSource {
@@ -822,14 +874,15 @@ impl SoundSource {
         let name = set.main.tag_name(id).ok_or(h3_map::Error::TagNotFound)?.to_owned();
         let key = key(SND, &name)?;
         let tag = set.main.read_typed(id)?;
-        let sound = gestalt.sound(&set.main, &tag, &name)?;
+        let mut sound = gestalt.sound(&set.main, &tag, &name)?;
         let resource = available_samples(set, zone, play, id, &sound)
             .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?
             .ok_or_else(|| Error::EmptySound(format!(
                 "empty resource {}, no populated entry in the disc index",
                 sound.resource & 0xffff
             )))?;
-        Ok(Self { key, sound, resource })
+        let mouthless = gestalt.voice(&mut set.main, &tag, &mut sound).err().map(|e| e.to_string());
+        Ok(Self { key, sound, resource, mouthless })
     }
 
     /// Stable across maps when metadata and resolved sample data match.
@@ -850,8 +903,9 @@ impl SoundSource {
     /// Decode, mix and encode, then pack the Halo 2 tag with its H1SD
     /// payload. Neither the map nor the store is touched here.
     pub fn convert(self) -> Result<PreparedSound> {
-        let Self { key, sound, resource } = self;
-        let out = convert(&sound, |p| Ok(sound.permutation_bytes(&resource, p)?))?;
+        let Self { key, sound, resource, mouthless } = self;
+        let mut out = convert(&sound, |p| Ok(sound.permutation_bytes(&resource, p)?))?;
+        out.report.notes.extend(mouthless.map(|why| format!("it moves no mouth: {why}")));
         out.prepare(key)
     }
 }

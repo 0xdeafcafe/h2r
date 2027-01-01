@@ -232,6 +232,7 @@ pub fn converted(name: &str, class: u8, e: &Encoded) -> ConvertedSound {
                 gain: 0,
                 time_ms: u16::try_from(millis).unwrap_or(u16::MAX),
                 mouth: Vec::new(),
+                facial: Vec::new(),
                 chunks: e.adpcm.chunks(CHUNK_LEN).map(<[u8]>::to_vec).collect(),
             }],
         }],
@@ -395,6 +396,7 @@ fn made(class: u8, parts: &[Part], format: Option<sound_edit::GameFormat>) -> Re
             gain: part.gain_db.round().clamp(-128.0, 127.0) as i8,
             time_ms: u16::try_from(millis).unwrap_or(u16::MAX),
             mouth: part.mouth.clone(),
+            facial: Vec::new(),
             chunks: e.adpcm.chunks(CHUNK_LEN).map(<[u8]>::to_vec).collect(),
         });
     }

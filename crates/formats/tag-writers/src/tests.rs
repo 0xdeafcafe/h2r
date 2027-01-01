@@ -43,6 +43,7 @@ fn placing_stored_assets_preserves_existing_rows_and_trailing_fields() {
                 gain: 0,
                 time_ms: 10,
                 mouth: vec![],
+                facial: vec![],
                 chunks: vec![vec![9; 36]],
             }],
         }],
@@ -57,6 +58,19 @@ fn placing_stored_assets_preserves_existing_rows_and_trailing_fields() {
     assert_eq!(&snd.bytes[snd::LEN..], &[0xcc; 4]);
     assert_eq!(gestalt.element(blocks::PITCH_RANGES, 0), &[7; 12]);
     assert_eq!(gestalt.chunks[0].size, 36);
+
+    // A line: its curve and its facial sequence are in one resource.
+    let mut line = sound;
+    let take = &mut line.ranges[0].permutations[0];
+    (take.mouth, take.facial) = (vec![10, 200, 30], vec![1, 2, 3, 4]);
+    let raws = set.raw.len();
+    payload::place(&line.to_payload(), &mut gestalt, &mut set, &mut snd).unwrap();
+    let held = &set.raw[raws].bytes;
+    assert_eq!(&held[..4], b"hklb");
+    assert_eq!(&held[0x1c..0x24], &[10, 200, 30, 0, 1, 2, 3, 4]);
+    let take: Vec<u8> = [0u32, 3, 4, 4].iter().flat_map(|w| w.to_le_bytes()).collect();
+    assert!(held.windows(16).any(|w| w == take));
+    assert_eq!(gestalt.element(blocks::PERMUTATIONS, 1)[5], 0);
 
     let mut sky = Block::new(vec![0xcc; 0x19]);
     sky::place(&sky::nearest_payload(Some(10.0)), 25.0, &mut sky).unwrap();

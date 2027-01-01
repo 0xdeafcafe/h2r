@@ -4,12 +4,13 @@
 use std::collections::HashMap;
 
 use h1_assets::sounds::convert::snd;
+use h3_map::mouth::{Face, Key, Mouth};
 use h3_map::sound::{Chunk, Codec, Permutation, PitchRange, Playback, Sound};
 use map::build::FixupKind;
 use map::{FourCC, TagId};
 
 use crate::sounds::{
-    DetailSource, LoopSource, TrackSource, convert, environment, from_pcm, h2_class, looping,
+    DetailSource, LoopSource, TrackSource, convert, environment, facial_sequence, from_pcm, h2_class, looping,
     mix_down, stored_rate,
 };
 
@@ -32,6 +33,7 @@ fn permutation(name: &str) -> Permutation {
         gain: 0,
         sample_size: 0,
         chunks: Vec::<Chunk>::new(),
+        mouth: Mouth::default(),
     }
 }
 
@@ -107,6 +109,48 @@ fn sound_reuse_follows_resolved_samples_and_metadata_across_maps() {
     changed(|s| s.ranges[0].permutations[0].gain += 1);
     changed(|s| s.ranges[0].permutations[0].chunks[0].offset += 1);
     changed(|s| s.ranges[0].permutations[0].chunks[0].buffer_end += 1);
+    changed(|s| s.ranges[0].permutations[0].mouth.curve.push(1));
+    changed(|s| s.ranges[0].permutations[0].mouth.face = Some(nods()));
+}
+
+/// A face that makes shape 4, and shape 9 as it stops.
+fn nods() -> Face {
+    let key = |ms, phonemes, weights| Key { ms, phonemes, weights };
+    let keys = vec![
+        key(-250, [0, 1, 2], [0, 0, 0]),
+        key(-100, [0, 0, 0], [0, 0, 0]),
+        key(0, [4, 9, 0], [127, 0, 0]),
+        key(500, [9, 0, 0], [127, 0, 0]),
+        key(900, [0, 0, 0], [0, 0, 0]),
+    ];
+    Face { span: [-0.25, 1.0], fade: [0.16, 0.22], keys }
+}
+
+#[test]
+fn a_face_is_a_track_for_each_shape_in_halo_2s_sequence() {
+    let b = facial_sequence(&nods());
+    assert_eq!((u16_at(&b, 0), u16_at(&b, 2)), (16, 0x96c));
+    assert_eq!(f32_at(&b, 0xc), 0.001);
+    let track = |t: usize| {
+        let (count, first) = (u16_at(&b, 0x10 + 4 * t) as usize, u16_at(&b, 0x12 + 4 * t) as usize);
+        let key = |k: usize| (u16_at(&b, 0x50 + 4 * k) as i16, u16_at(&b, 0x52 + 4 * k) as i16);
+        (first..first + count).map(key).collect::<Vec<_>>()
+    };
+    assert_eq!(track(4), [(-100, 0), (0, 10_000), (500, 0)]);
+    assert_eq!(track(9), [(0, 0), (500, 10_000), (900, 0)]);
+    assert!((0..16).filter(|t| ![4, 9].contains(t)).all(|t| track(t).is_empty()));
+    assert_eq!(b.len(), 0x50 + 4 * 6);
+}
+
+#[test]
+fn a_line_carries_its_mouth_and_a_silent_sound_none() {
+    let mut s = sound(0, 1, 2);
+    s.ranges[0].permutations[1].mouth = Mouth { curve: vec![0, 90, 255], face: Some(nods()) };
+    let out = from_pcm(&s, vec![vec![pcm(1, 44_100, 64), pcm(1, 44_100, 64)]]).unwrap();
+    let [quiet, said] = &out.sound.ranges[0].permutations[..] else { panic!("two takes") };
+    assert!(quiet.mouth.is_empty() && quiet.facial.is_empty());
+    assert_eq!(said.mouth, [0, 90, 255]);
+    assert_eq!(said.facial, facial_sequence(&nods()));
 }
 
 #[test]

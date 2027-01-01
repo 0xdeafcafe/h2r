@@ -288,7 +288,7 @@ mod tests {
         use tag_writers::sounds::convert::{ConvertedSound, PermutationOut, RangeOut, snd};
         let mut header = [0; snd::LEN];
         header[snd::PITCH_RANGE_COUNT] = 1;
-        let permutation = PermutationOut { name: "one".into(), skip_fraction: 0, gain: 0, time_ms: 10, mouth: Vec::new(), chunks: vec![vec![fill; 36]] };
+        let permutation = PermutationOut { name: "one".into(), skip_fraction: 0, gain: 0, time_ms: 10, mouth: Vec::new(), facial: Vec::new(), chunks: vec![vec![fill; 36]] };
         ConvertedSound {
             header,
             playback: [fill; 0x38],

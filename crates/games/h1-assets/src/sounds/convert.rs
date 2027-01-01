@@ -223,6 +223,8 @@ pub fn convert_sound(
                 skip_fraction: (first.skip_fraction.clamp(0.0, 1.0) * 32767.0).round() as i16,
                 gain: decibels(first.gain).round().clamp(-128.0, 127.0) as i8,
                 mouth: first.mouth_samples.clone(),
+                // Halo 1 has the curve alone.
+                facial: Vec::new(),
                 chunks: bytes.chunks(CHUNK_LEN).map(<[u8]>::to_vec).collect(),
             });
         }

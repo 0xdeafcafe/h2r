@@ -37,11 +37,16 @@ struct Held<'a> {
     facial: &'a [u8],
 }
 
-pub(crate) fn add(curves: &[&[u8]], gestalt: &mut SoundGestalt, set: &mut TagSet) -> Result<u16> {
-    // H1 has no separate facial-animation sequence.
-    let held: Vec<_> = curves
+/// The resource of a new sound's `mouths`: each take's curve and facial
+/// sequence, either of them empty for none.
+pub(crate) fn add(
+    mouths: &[(&[u8], &[u8])],
+    gestalt: &mut SoundGestalt,
+    set: &mut TagSet,
+) -> Result<u16> {
+    let held: Vec<_> = mouths
         .iter()
-        .map(|curve| Held { curve, facial: &[] })
+        .map(|&(curve, facial)| Held { curve, facial })
         .collect();
     write(&held, gestalt, set)
 }
