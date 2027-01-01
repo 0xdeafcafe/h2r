@@ -24,9 +24,9 @@
 //! ([`BLOCK_AHEAD`]), where it could not get past, is blacklisted with the
 //! waypoint so the new way avoids it if one can.
 //!
-//! A way that is low needs none of those but a bent back, so every second
-//! repath on the same spot walks its first [`DUCK_TICKS`] crouched. A bent
-//! back is slow, and its progress is measured so ([`DUCK_PACE`]).
+//! A way that is low needs none of those but a bent back. Where a new way
+//! gets no further than the last, it crawls a window ([`Level::Duck`]), and
+//! goes on crawling while that leads on, until it is [`DUCK_FAR`] along.
 //!
 //! Off the walking map none of that may move it: [`trap`] hops out.
 
@@ -62,10 +62,10 @@ pub const JUMP_TICKS: u32 = 3;
 /// along the way it wanted to go: where it could not get past.
 pub const BLOCK_AHEAD: f32 = 0.5;
 
-/// How long it walks crouched after a second repath (2 s): under a half-shut
-/// door, where neither a jump nor a step aside leads on.
-pub const DUCK_TICKS: u32 = 60;
-/// The part of [`PROGRESS`] that is progress while crouched.
+/// How far it crawls before it stands up again: under a half-shut door and
+/// well through.
+pub const DUCK_FAR: f32 = 1.5;
+/// The part of [`PROGRESS`] that is progress at a crawl.
 pub const DUCK_PACE: f32 = 0.3;
 
 /// How far along the escalation the bot is.
@@ -76,6 +76,8 @@ pub enum Level {
     Sidestep,
     Jump,
     CrouchJump,
+    /// Crawls on, where a new way met what stopped the last.
+    Duck,
     Repath,
 }
 
@@ -85,7 +87,7 @@ impl Level {
             Level::Moving => Level::Sidestep,
             Level::Sidestep => Level::Jump,
             Level::Jump => Level::CrouchJump,
-            Level::CrouchJump | Level::Repath => Level::Repath,
+            Level::CrouchJump | Level::Duck | Level::Repath => Level::Repath,
         }
     }
 }
@@ -122,8 +124,8 @@ pub struct Stuck {
     /// The level it last got free at, and when: stuck again within
     /// [`RELAPSE_TICKS`] carries on from there.
     relapse: Option<(Level, u32)>,
-    /// It walks crouched until then.
-    duck: Option<u32>,
+    /// Where it began to crawl.
+    duck_from: Vec3,
     /// The repaths since it last got away from a spot.
     here: u32,
     /// Held in one place whatever it tries.
@@ -225,8 +227,11 @@ impl Stuck {
         let (anchor, anchor_tick) = *self.anchor.get_or_insert((at, tick));
         let wl = (want[0] * want[0] + want[1] * want[1]).sqrt();
         let forward = ((at[0] - anchor[0]) * want[0] + (at[1] - anchor[1]) * want[1]) / wl;
-        let enough = if self.duck.is_some() { PROGRESS * DUCK_PACE } else { PROGRESS };
-        if forward >= enough {
+        let crawls = self.level == Level::Duck && dist_xy(at, self.duck_from) < DUCK_FAR;
+        if crawls && forward >= PROGRESS * DUCK_PACE {
+            self.anchor = Some((at, tick));
+            self.pen = Some((at, tick));
+        } else if forward >= PROGRESS {
             self.anchor = Some((at, tick));
             if self.level != Level::Moving {
                 self.relapse = Some((self.level, tick));
@@ -240,11 +245,15 @@ impl Stuck {
                 (Level::Moving, Some((last, when))) if tick.wrapping_sub(when) < RELAPSE_TICKS => {
                     last.next()
                 }
+                (Level::Moving, _) if self.here > 0 => Level::Duck,
                 (l, _) => l.next(),
             };
             self.since = tick;
             if self.level == Level::Sidestep {
                 self.side = -self.side;
+            }
+            if self.level == Level::Duck {
+                self.duck_from = at;
             }
         }
 
@@ -280,7 +289,6 @@ impl Stuck {
             }
             self.repaths += 1;
             self.here += 1;
-            self.duck = (self.here % 2 == 0).then(|| tick.wrapping_add(DUCK_TICKS));
             self.relapse = None;
             if give_up_goal {
                 self.reset();
@@ -311,9 +319,9 @@ impl Stuck {
 
         let in_step = tick.wrapping_sub(self.since);
         let s = self.side;
-        self.duck = self.duck.filter(|&until| !reached(tick, until));
         match self.level {
-            Level::Moving | Level::Repath => Unstick { crouch: self.duck.is_some(), ..Unstick::default() },
+            Level::Moving | Level::Repath => Unstick::default(),
+            Level::Duck => Unstick { crouch: true, ..Unstick::default() },
             Level::Sidestep => Unstick {
                 // Left of `want` is (-y, x); back off a little too.
                 dir: Some([

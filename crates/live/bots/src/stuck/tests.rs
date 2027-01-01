@@ -79,21 +79,30 @@ fn it_escalates_one_step_a_window() {
 }
 
 #[test]
-fn every_second_repath_on_a_spot_ducks_for_a_while() {
+fn a_new_way_that_meets_the_same_is_crawled() {
     let mut s = Stuck::new();
-    let first = stay(&mut s, [0.0; 3], 0, PEN_TICKS);
-    assert_eq!(first.iter().filter(|(_, u)| u.repath).count(), 1);
-    // The first new way is tried upright (a crouched jump is not a walk).
-    let after = first.iter().skip_while(|(_, u)| !u.repath).skip(1);
-    assert!(after.take(WINDOW as usize).all(|(_, u)| !u.crouch));
-    let second = (PEN_TICKS..4 * PEN_TICKS).find(|&t| s.step(t, [0.0; 3], Some(EAST), Some(WALL), Some(GOAL)).repath);
-    let second = second.expect("a second repath");
-    // Under the door it goes on, slowly, crouched until it is well through.
-    let steps: Vec<_> = (1..2 * DUCK_TICKS)
-        .map(|t| s.step(second + t, [t as f32 * 0.006, 0.0, 0.0], Some(EAST), Some(WALL), Some(GOAL)))
-        .take(DUCK_TICKS as usize - 1)
-        .collect();
-    assert!(steps.iter().all(|u| u.crouch && !u.repath), "crawling is getting on");
+    stay(&mut s, [0.0; 3], 0, 4 * WINDOW + 1);
+    assert_eq!(s.repaths, 1);
+    // The new way is tried upright first.
+    let upright = stay(&mut s, [0.0; 3], 4 * WINDOW + 1, 5 * WINDOW);
+    assert!(upright.iter().all(|(_, u)| !u.crouch && !u.repath));
+    // Then under the door, slowly, until it is well through.
+    let (mut x, mut t) = (0.0, 5 * WINDOW);
+    let mut step = |x: f32| {
+        t += 1;
+        s.step(t, [x, 0.0, 0.0], Some(EAST), Some(WALL), Some(GOAL))
+    };
+    while x < DUCK_FAR {
+        let u = step(x);
+        assert!(!u.repath && !u.jump, "crawling is getting on, at {x}");
+        assert!(u.crouch || x < 0.02, "still under it at {x}");
+        x += 0.01;
+    }
+    for _ in 0..WINDOW {
+        x += 0.05;
+        step(x);
+    }
+    assert!(!step(x).crouch, "and up again");
 }
 
 #[test]
@@ -105,10 +114,14 @@ fn the_sidesteps_alternate() {
         .step(WINDOW, at, Some(EAST), Some(WALL), Some(GOAL))
         .dir
         .unwrap();
-    // Through to the repath, and stuck again: the other side.
+    // Through to the repath, off to elsewhere, and stuck again: the other
+    // side.
     stay(&mut s, at, WINDOW + 1, 4 * WINDOW + 1);
     assert_eq!(s.repaths, 1);
-    let t = 4 * WINDOW + 1;
+    let at = [3.0, 0.0, 0.0];
+    stay(&mut s, [0.0; 3], 4 * WINDOW + 1, 4 * WINDOW + 2);
+    stay(&mut s, at, 4 * WINDOW + 2, 4 * WINDOW + 3);
+    let t = 4 * WINDOW + 3;
     stay(&mut s, at, t, t + WINDOW);
     let b = s
         .step(t + WINDOW, at, Some(EAST), Some(WALL), Some(GOAL))
