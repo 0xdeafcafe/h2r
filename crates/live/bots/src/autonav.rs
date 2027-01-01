@@ -40,6 +40,8 @@ use timeline::host_clock::Instant;
 use content_hash::{Hasher, Sha256};
 
 use crate::cache::{self, MapData, Stamp};
+use crate::los::Walls;
+use crate::nav::Build;
 
 mod pads;
 pub(crate) mod shared_cache;
@@ -119,15 +121,15 @@ pub fn fingerprint(header: &[u8]) -> u64 {
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     // A campaign's mesh has links a match's has not (`NavMesh::add_doorways`,
-    // `add_falls`, `add_hops`, `add_exits`):
+    // `add_falls`, `add_hops`, `add_exits`), and its floors are cut (`cut_round`):
     // its own version, so a change to them builds no multiplayer map again.
     let campaign = header.get(0x140..0x144) == Some(&[0; 4][..]) && header.starts_with(b"daeh");
     if campaign { h ^ CAMPAIGN_LINKS } else { h }
 }
 
-/// The version of the links a campaign's mesh adds. **Change it whenever
+/// The version of the cuts and links only a campaign's mesh has. **Change it whenever
 /// those change.**
-const CAMPAIGN_LINKS: u64 = 3;
+const CAMPAIGN_LINKS: u64 = 4;
 
 /// What the build needs from a map's cache header.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -352,6 +354,9 @@ fn build_map_with<R: Read + Seek>(
         let obstacles = tags::structure::instance_collision_rings(&v).map_err(|x| e(&x))?;
         let mut data = cache::build_with(&bsp, &obstacles, threads)?;
         if campaign {
+            let profile = crate::movement::active();
+            let standing = Walls::from_polygons(obstacles.iter().map(Vec::as_slice));
+            data.nav.cut_round(&standing, &data.walls, &Build::for_profile(&profile), threads);
             data.nav.add_doorways(&data.walls);
             data.nav.add_falls(&data.walls, threads);
             data.nav.add_hops(&data.walls);

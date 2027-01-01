@@ -215,6 +215,10 @@ Sections 5 and 6 describe the join and action path.
 The feet (§3.2). Weapons, targets and grenades are
 below.
 
+- **Floors with things on them** (`bots::nav::cut`): a campaign's mesh
+  cuts each floor that a placed piece of the level stands on, down to
+  0.25 wide, and leaves the covered pieces out. An imported level runs its
+  ground on under its rocks and pipes.
 - **Corners and doorways** (`bots::nav`): paths keep 0.3 off wall
   corners, a seam or step link's portal is cut to the polygon beyond
   (no path through the wall beside a door), and the follower curves

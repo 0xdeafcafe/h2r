@@ -57,6 +57,7 @@ use tags::pathfinding::PathfindingData;
 use crate::los::Walls;
 use crate::vis::Threads;
 
+mod cut;
 mod route;
 mod search;
 mod traversal;
