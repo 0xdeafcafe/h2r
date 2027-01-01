@@ -12,6 +12,9 @@ use super::*;
 
 pub(in crate::native_scene_lists) const PALETTE_CURSOR: u32 = NODE_BLOCKS - 4;
 pub(in crate::native_scene_lists) const PALETTE_LIMIT: u32 = 0x27000;
+/// The most nodes a model draws with: a section's node map has a byte for
+/// each. Retail's own models stop at 127; a Halo 3 face takes more.
+pub(in crate::native_scene_lists) const NODES_MAX: u32 = 255;
 type Matrix = [f32; 12];
 
 fn refuse<T>(why: PaletteRefusal) -> Result<T> {
@@ -24,7 +27,7 @@ pub(super) fn size(m: &dyn GuestMemory, model: u32, lod: u8, sections: &[u8]) ->
     } else {
         let nodes = m.u32(at(model, 0x48)?)?;
         let weights = blend_group(m, model, lod)?.0;
-        if nodes > 127 || weights > 255 {
+        if nodes > NODES_MAX || weights > 255 {
             return refuse(PaletteRefusal::Size {
                 nodes,
                 weights,
@@ -266,7 +269,7 @@ fn sim_pose(m: &Staged<'_>, model: u32, body: u32) -> Result<(u32, u32)> {
     if position < 0
         || size < 0
         || nodes == 0
-        || nodes > 127
+        || nodes > NODES_MAX
         || nodes * NODE_MATRIX_SIZE as u32 > size as u32
     {
         return refuse(PaletteRefusal::PoseBlock {
@@ -380,7 +383,7 @@ pub(super) fn fill(
     node_maps: Option<&[Vec<u8>]>,
 ) -> Result<()> {
     let nodes = m.u32(at(model, 0x48)?)?;
-    if nodes == 0 || nodes > 127 {
+    if nodes == 0 || nodes > NODES_MAX {
         return refuse(PaletteRefusal::Nodes { nodes });
     }
     let rest = ptr(m, at(model, 0x4c)?)?;

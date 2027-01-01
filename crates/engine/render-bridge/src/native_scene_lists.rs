@@ -422,11 +422,11 @@ impl std::fmt::Debug for LightingRefusal {
 /// (docs/engine/native-render/objects/native-objects.md, "Object setup").
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PaletteRefusal {
-    /// `palette::size`: more than 127 nodes or 255 blend weights at `lod`.
+    /// `palette::size`: more than 255 nodes or 255 blend weights at `lod`.
     Size { nodes: u32, weights: u32, lod: u8 },
     /// `palette::size`: the rows total 0 or more than `u16::MAX`.
     Total { total: u32 },
-    /// `palette::fill`: a node count of 0 or more than 127.
+    /// `palette::fill`: a node count of 0 or more than 255.
     Nodes { nodes: u32 },
     /// `palette::fill`: more than 255 blends, or blends with no table.
     Blends { blends: u32, table: u32 },
@@ -517,11 +517,11 @@ impl std::fmt::Debug for PaletteRefusal {
             } => {
                 write!(
                     f,
-                    "size: {nodes} nodes, {weights} weights at LOD {lod} (at most 127 and 255)"
+                    "size: {nodes} nodes, {weights} weights at LOD {lod} (at most 255 of each)"
                 )
             }
             Self::Total { total } => write!(f, "size: {total} rows (1 to 65535)"),
-            Self::Nodes { nodes } => write!(f, "fill: {nodes} nodes (1 to 127)"),
+            Self::Nodes { nodes } => write!(f, "fill: {nodes} nodes (1 to 255)"),
             Self::Blends { blends, table } => write!(f, "fill: {blends} blends, table {table:#x}"),
             Self::Matrix { node, rest } => {
                 write!(

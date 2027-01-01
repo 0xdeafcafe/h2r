@@ -187,7 +187,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a negative state offset at body `+0x33e` or `+0x12a` | `StateOffset { field, offset }` | reads before the body |
 | the body's node matrix block too small for the model | `PoseBlock { position, size, nodes }` | |
 | a locked pose under the pose or sky override; a first-person model over 64 nodes | `LockedPose`, `FirstPersonNodes { nodes }` | |
-| `palette::size` and `palette::fill`: over 127 nodes or 255 weights, a total of 0 or over 65535 rows, a blend table missing | `Size`, `Total`, `Nodes`, `Blends` | |
+| `palette::size` and `palette::fill`: over 255 nodes or weights, a total of 0 or over 65535 rows, a blend table missing | `Size`, `Total`, `Nodes`, `Blends` | |
 | a non-finite pose or rest matrix, blend weight or composed row; a blend or remap row past the rows built; a mounted node map missing; rows past the reserve | `Matrix { node, rest }`, `BlendWeight`, `Row`, `BlendRow`, `RemapRow`, `NodeMap`, `Reserved` | |
 | a render record with no readable node rows (`frame_models`, the first-person producer) | `NodeRows { record }` | |
 
