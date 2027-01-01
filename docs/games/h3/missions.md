@@ -93,6 +93,7 @@ h3_objectives (continuous) ─▶ h3_objective_O ─▶ for each task, by priori
 
 | Halo 3 | Here |
 |---|---|
+| `priority` | the highest number is offered squads first. Each of the 3,197 tasks of the nine missions is linked to one of its own number (373) or a lower one (1,594), never a higher |
 | A squad's objective and task | two globals, so a save keeps them. The squad and group rows give the first objective |
 | A squad of several fireteams | moves whole |
 | `capacity` | the most bodies a task takes, but for a first squad larger than that. The least must be free for it to start |

@@ -281,15 +281,16 @@ pub struct Link {
     pub priority: i64,
 }
 
-/// A run of siblings, the lowest priority number first and as they are
-/// linked within one. A task met before ends the run.
+/// A run of siblings, the highest priority number first and as they are
+/// linked within one: a task for anybody comes after those for some. Every
+/// run on the disc is linked so. A task met before ends the run.
 fn siblings(links: &[Link], mut next: Option<usize>, seen: &mut [bool]) -> Vec<usize> {
     let mut out = Vec::new();
     while let Some(task) = next.filter(|&t| !std::mem::replace(&mut seen[t], true)) {
         out.push(task);
         next = links[task].next;
     }
-    out.sort_by_key(|&t| links[t].priority);
+    out.sort_by_key(|&t| std::cmp::Reverse(links[t].priority));
     out
 }
 
@@ -407,7 +408,7 @@ mod tests {
         let areas = vec![Area { zone: 0, area: 3, kind: 0 }, Area { zone: 1, area: 1, kind: 2 }];
         let tasks = vec![task("gate"), Task { areas, ..task("back") }, task("front"), task("last")];
         let link = |child, next, priority| Link { child, next, priority };
-        let links = [link(Some(1), Some(3), 0), link(None, Some(2), 5), link(None, None, 1), link(None, None, 0)];
+        let links = [link(Some(1), Some(3), 0), link(None, Some(2), 1), link(None, None, 5), link(None, None, 0)];
         out.add("obj_yard".into(), tasks, &links, Some(0));
         out
     }
@@ -417,7 +418,7 @@ mod tests {
         let all = objectives();
         let yard = &all.all[0];
         assert_eq!(yard.roots, [0, 3]);
-        assert_eq!(yard.tasks[0].children, [2, 1], "the lower number first");
+        assert_eq!(yard.tasks[0].children, [2, 1], "the higher number first");
         assert_eq!(yard.leaves(0), [2, 1]);
         assert_eq!(yard.tasks.iter().map(|t| t.order).collect::<Vec<_>>(), [None, Some(0), Some(1), Some(2)]);
         assert_eq!(all.named("OBJ_yard/front"), Some(Named::Task(0, 2)));
