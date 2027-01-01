@@ -101,7 +101,7 @@ impl Names {
         let texts = |field: &str| rows(scenario, field).iter().map(|r| text(r, "name")).collect::<Vec<_>>();
         let objects: Vec<_> =
             split(root, at::OBJECT_NAMES).iter().map(|o| (name_in(o, 0), half(o, 0x20) != u16::MAX)).collect();
-        let mut folders: Vec<_> = texts("editor_folders").into_iter().map(|name| (name, Vec::new(), 0)).collect();
+        let mut folders: Vec<(String, Vec<String>, usize)> = texts("editor_folders").into_iter().map(|name| (name, Vec::new(), 0)).collect();
         for row in PLACED.iter().flat_map(|block| rows(scenario, block)) {
             let Ok(folder) = usize::try_from(int(row, "editor_folder_index")) else { continue };
             let Some((_, held, unnamed)) = folders.get_mut(folder) else { continue };

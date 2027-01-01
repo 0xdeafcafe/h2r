@@ -255,9 +255,9 @@ fn tags_named(mission: &Mission, ty: &str) -> Result<BTreeSet<String>> {
 pub fn folders(mission: &Mission) -> Result<BTreeSet<usize>> {
     let program = Program::read(&mission.scenario.root)?;
     let named = program.scripts.iter().flat_map(|s| s.root.walk()).filter(|e| e.ty == "folder");
-    let all = rows(&mission.scenario.root, "editor_folders");
+    let all = blocks::rows(&mission.scenario.root, "editor_folders");
     let index = |e: &campaign::scripts::Expr| match (e.name.as_deref(), &e.kind) {
-        (Some(name), _) => all.iter().position(|r| text(r, "name").eq_ignore_ascii_case(name)),
+        (Some(name), _) => all.iter().position(|r| blocks::text(r, "name").eq_ignore_ascii_case(name)),
         (None, Kind::Literal(word)) => Some((word >> 16) as usize),
         _ => None,
     };
