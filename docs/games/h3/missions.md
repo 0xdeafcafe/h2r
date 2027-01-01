@@ -185,7 +185,7 @@ A take is mono Xbox ADPCM at 44,100 Hz, 24.8 KB a second, and is in the level on
 
 ## Screens
 
-A screen shows what a second camera sees: Miranda and Truth in "Crow's Nest" stand in sets of their own, out of the player's sight. Both games have that camera, and the scripts aim it ([texture-camera.md](../../engine/native-render/world/texture-camera.md)). A film can count on a screen that no script puts up: the one Lord Hood is on is only ever taken down. Such a screen is made when the film turns its camera on (`films::awaited`). [Screens](material-inputs.md#screens) has the materials.
+A screen shows what a second camera sees: Miranda and Truth in "Crow's Nest" stand in sets of their own, out of the player's sight. Both games have that camera, and the scripts aim it ([texture-camera.md](../../engine/native-render/world/texture-camera.md)). [Screens](material-inputs.md#screens) has the materials.
 
 ```
 (texture_camera_set_object_marker "gift_cam" "marker" 40)
