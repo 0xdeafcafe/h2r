@@ -467,8 +467,9 @@ fn append(
         if ids.map[i] == NONE {
             continue;
         }
+        let kind = int(h, "hint_type")?;
         pf.hints.push(hint(
-            int(h, "hint_type")? as u16,
+            kind as u16,
             ids.chain(ids.next[i])?,
             [
                 int(h, "hint_data_0")? as u32,
@@ -479,7 +480,7 @@ fn append(
             sector,
             vertex,
             link,
-        )?);
+        ).map_err(|e| invalid(format!("hint {i} of kind {kind}: {e}")))?);
     }
     for (r, target) in refs.iter().zip(&owner.surfaces) {
         let value = projection.reference(int(r, "node_ref_or_sector_ref")? as u32, pf)?;

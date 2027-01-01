@@ -229,7 +229,10 @@ fn homes(
         });
     }
     if slots.is_empty() {
-        return Err(invalid("mandatory collision overlap exceeds the H2 limits"));
+        return Err(invalid(format!(
+            "mandatory collision overlap exceeds the H2 limits: {all:?} of {LIMIT:?}, seam faces {:?}",
+            seam.removed.iter().map(|m| m.iter().filter(|&&r| r).count()).collect::<Vec<_>>()
+        )));
     }
     Ok(slots)
 }

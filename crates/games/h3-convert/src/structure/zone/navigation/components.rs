@@ -42,7 +42,11 @@ impl Rows {
             None => i as usize,
         };
         if result >= self.len {
-            return Err(invalid("navigation reference outside retained component"));
+            return Err(invalid(format!(
+                "navigation reference {i} outside the {} of {} rows kept",
+                self.len,
+                self.ids.as_ref().map_or(self.len, Vec::len)
+            )));
         }
         Ok(result as u32)
     }
