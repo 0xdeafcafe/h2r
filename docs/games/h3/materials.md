@@ -272,10 +272,6 @@ In [material-inputs.md](material-inputs.md#the-custom-shader).
 
 In [material-inputs.md](material-inputs.md#map-frames).
 
-### Screens
-
-In [material-inputs.md](material-inputs.md#screens).
-
 ### Meters
 
 In [material-inputs.md](material-inputs.md#meters).

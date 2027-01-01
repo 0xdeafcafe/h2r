@@ -239,7 +239,7 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 |---|---|
 | Its own lights, clip planes, exposure and depth of field | left out, counted by name |
 | The lips | do not move: scenery has none |
-| The screens of `030la`, `040lb` and `120la`, and the tapestry of `100lc` | show what they do with no camera: of the missions whose films ask for one only "Crow's Nest" has the camera object |
+| The screens of `030la`, `040lb` and `120la`, and the wall hanging of `100lc` | show what they do with no camera: of the missions whose films ask for one only "Crow's Nest" has the camera object |
 | What an actor wears or holds by his look, and the player's own colours | left off. A weapon the film lists as an actor is there |
 | A zone set only a film at the end of the mission loads | not converted, so the film is played before whatever is loaded |
 | An effect on no actor, and Cortana's effects on the screen | left out |
