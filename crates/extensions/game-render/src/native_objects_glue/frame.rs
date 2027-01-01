@@ -698,6 +698,11 @@ impl Glue {
     }
 }
 
+/// From this radius on an actor of a film is a room the others stand in. Its
+/// lamps reach in through its own stored shade, which is not drawn, and would
+/// light all of it: it keeps the level's light.
+const FILM_SET: f32 = 2.5;
+
 /// A view's Halo 3 object draws (docs/games/h3/materials.md, "Object
 /// materials"): each part the item walk handed over whose part is
 /// resident in the family's pass, lit by its object's probe and tinted by
@@ -749,7 +754,7 @@ impl H3Draws {
                     || h3_render::object_light::record_probe(lighting),
                     |level| level.probes().at_sphere(sphere.0, sphere.1),
                 );
-                let probe = match native_render::film_lights::of(object) {
+                let probe = match native_render::film_lights::of(object).filter(|_| sphere.1 < FILM_SET) {
                     Some(lit) => h3_render::probe::lit_by_a_film(&probe, &lit),
                     None => probe,
                 };

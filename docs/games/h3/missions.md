@@ -253,6 +253,8 @@ Each shot gives its actors a look (`nclt`): the share of the level's light an ac
 
 The import works out each lamp's side and colour (`films::Lamp`). The mission's script gives them to the actors by the host builtins `film_lights_set`, `film_light_keep` and `film_light_add`, and `h3_render::probe::lit_by_a_film` mixes them into the object's probe.
 
+An actor wider than 2.5 is a room, as the bridge behind Lord Hood is. Halo 3 shades it by the light each of its vertices can see (its PRT), which is not drawn, so it keeps the level's light.
+
 ### What a film leaves out
 
 | Part | State |
