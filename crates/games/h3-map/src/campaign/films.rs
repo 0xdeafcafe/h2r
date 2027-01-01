@@ -6,7 +6,7 @@
 use std::io::{Read, Seek};
 
 use crate::tag::Struct;
-use crate::{H3Map, Result, TagId};
+use crate::{Error, FourCc, H3Map, Result, TagId};
 
 /// The camera at one tick, in the frame of the scene's anchor.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -14,22 +14,16 @@ pub struct Camera {
     pub position: [f32; 3],
     pub forward: [f32; 3],
     pub up: [f32; 3],
-    /// Horizontal, as the disc has it.
+    /// In degrees, across a 4:3 picture. A wider picture shows more at its
+    /// sides and as much from top to bottom.
     pub field_of_view: f32,
 }
 
 impl Camera {
-    /// The field of view in degrees. The layout doesn't say which unit it
-    /// is in. No lens is as wide as half a turn in radians, and none of a
-    /// film is as narrow as that many degrees, so the number itself does.
+    /// The field of view, when it is one a picture can have.
     pub fn degrees(&self) -> Option<f32> {
         let fov = self.field_of_view;
-        let degrees = if fov < std::f32::consts::PI {
-            fov.to_degrees()
-        } else {
-            fov
-        };
-        (fov.is_finite() && fov > 0.0 && degrees < 180.0).then_some(degrees)
+        (fov > 0.0 && fov < 180.0).then_some(fov)
     }
 }
 
@@ -147,12 +141,16 @@ fn three(s: &Struct, field: &str) -> [f32; 3] {
 const PLAYERS: [u32; 2] = [5, 6];
 
 impl Camera {
-    fn of(row: &Struct) -> Self {
+    /// A tick of a camera, whose lens is filmed on `film` millimetres. A
+    /// frame stores an angle beside its focal length, worked out for film half
+    /// as wide. Halo 3 never reads that one (`0x82292304`, `0x82291a38`).
+    fn of(row: &Struct, film: f32) -> Self {
+        let focal = row.float("focal_length").unwrap_or(f32::NAN);
         Self {
             position: three(row, "position"),
             forward: three(row, "forward"),
             up: three(row, "up"),
-            field_of_view: row.float("horizontal_field_of_view").unwrap_or(f32::NAN),
+            field_of_view: 2.0 * (film / (2.0 * focal)).atan().to_degrees(),
         }
     }
 }
@@ -177,7 +175,7 @@ impl Actor {
 }
 
 impl Shot {
-    fn of(row: &Struct, named: Named<'_>) -> Self {
+    fn of(row: &Struct, film: f32, named: Named<'_>) -> Self {
         let speech = rows(row, "dialogue").iter().map(|s| Speech {
             sound: tag(s, "sound"),
             scale: s.float("scale").filter(|v| v.is_finite()).unwrap_or(1.0),
@@ -195,7 +193,7 @@ impl Shot {
             actor: e.int("object_index").and_then(|i| usize::try_from(i).ok()),
         });
         Self {
-            cameras: rows(row, "frames").iter().map(Camera::of).collect(),
+            cameras: rows(row, "frames").iter().map(|f| Camera::of(f, film)).collect(),
             screen: Vec::new(),
             speech: speech.collect(),
             music: music.collect(),
@@ -209,7 +207,7 @@ const TEXTURE: &str = "texture";
 
 /// The texture camera's frames in each shot of a scene. In a shot where it is
 /// off for most ticks it is off.
-fn screens(root: &Struct, named: Named<'_>) -> Vec<Vec<Camera>> {
+fn screens(root: &Struct, film: f32, named: Named<'_>) -> Vec<Vec<Camera>> {
     let others = rows(root, "extra_cameras");
     let Some(camera) = others.iter().find(|c| string(c, "type", named) == TEXTURE) else {
         return Vec::new();
@@ -218,19 +216,19 @@ fn screens(root: &Struct, named: Named<'_>) -> Vec<Vec<Camera>> {
         let frames = rows(shot, "frames");
         let on = frames.iter().filter(|f| bit(f, "flags", 0)).count();
         let is_on = on * 2 > frames.len();
-        frames.iter().filter(|_| is_on).map(Camera::of).collect::<Vec<_>>()
+        frames.iter().filter(|_| is_on).map(|f| Camera::of(f, film)).collect::<Vec<_>>()
     };
     rows(camera, "shots").iter().map(shot).collect()
 }
 
 impl Scene {
-    /// A scene from the root of its `cisc`.
-    pub fn of(root: &Struct, named: Named<'_>) -> Self {
+    /// A scene from the root of its `cisc`, filmed on `film` millimetres.
+    pub fn of(root: &Struct, film: f32, named: Named<'_>) -> Self {
         let mut shots: Vec<_> = rows(root, "shots")
             .iter()
-            .map(|s| Shot::of(s, named))
+            .map(|s| Shot::of(s, film, named))
             .collect();
-        for (shot, screen) in shots.iter_mut().zip(screens(root, named)) {
+        for (shot, screen) in shots.iter_mut().zip(screens(root, film, named)) {
             shot.screen = screen;
         }
         Self {
@@ -258,7 +256,17 @@ pub fn read<R: Read + Seek>(map: &mut H3Map<R>, scenario: &Struct) -> Vec<Result
         .collect()
 }
 
+/// How wide the film of every lens is, in millimetres, from the globals.
+fn film_width<R: Read + Seek>(map: &mut H3Map<R>) -> Result<f32> {
+    let globals = map.singleton(FourCc::new("matg").unwrap())?;
+    let globals = map.read_typed(globals)?.root;
+    let width = rows(&globals, "cinematics").first().and_then(|c| c.float("film_width"));
+    let width = width.filter(|w| w.is_finite() && *w > 0.0);
+    width.ok_or_else(|| Error::Invalid("the globals have no film width".into()))
+}
+
 fn film<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Film> {
+    let width = film_width(map)?;
     let root = map.read_typed(id)?.root;
     let mut film = Film {
         path: map.tag_name(id).unwrap_or_default().to_owned(),
@@ -277,7 +285,7 @@ fn film<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Film> {
             continue;
         };
         let scene = map.read_typed(id)?.root;
-        film.scenes.push(Scene::of(&scene, &|id| {
+        film.scenes.push(Scene::of(&scene, width, &|id| {
             map.string_id(id).unwrap_or_default().to_owned()
         }));
     }
@@ -359,8 +367,8 @@ mod tests {
             ],
         );
         m.words(SHOTS + 0x94, &[2, 2, FRAMES as u32, 0]);
-        m.floats(FRAMES, &[1.0, 2.0, 3.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
-        m.floats(FRAMES + 0x44 + 0x24, &[60.0]);
+        m.floats(FRAMES, &[1.0, 2.0, 3.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 54.4322, 36.0, 35.0]);
+        m.floats(FRAMES + 0x44 + 0x2c, &[90.0]);
         m.tag(SPEECH, "snd!", 0x12);
         m.words(SPEECH + 0x10, &[4]);
         m.floats(SPEECH + 0x14, &[0.5]);
@@ -376,11 +384,11 @@ mod tests {
         for (i, flags) in filmed.into_iter().enumerate() {
             m.words(FILMED + 0x48 * i, &[flags]);
             m.floats(FILMED + 0x48 * i + 4, &[4.0, 5.0, 6.0]);
-            m.floats(FILMED + 0x48 * i + 0x28, &[40.0]);
+            m.floats(FILMED + 0x48 * i + 0x28, &[50.7, 36.0, 38.0]);
         }
         let layout = def::group(FourCc::new("cisc").unwrap()).unwrap();
         let root = read_root(&mut m, TagId(0), 0, layout).unwrap().root;
-        Scene::of(&root, &|id| match id {
+        Scene::of(&root, 76.0, &|id| match id {
             12 => TEXTURE.to_owned(),
             _ => format!("name {id}"),
         })
@@ -448,14 +456,18 @@ mod tests {
         assert_eq!(on.len(), 2);
         assert_eq!(
             (on[1].position, on[1].degrees()),
-            ([4.0, 5.0, 6.0], Some(40.0))
+            ([4.0, 5.0, 6.0], Some(90.0))
         );
         assert!(screen([0, 0]).is_empty());
         assert!(screen([1, 0]).is_empty(), "one tick of it is a leftover");
     }
 
     #[test]
-    fn a_lens_is_in_degrees_whatever_the_disc_has() {
+    fn a_lens_is_its_focal_length_on_the_globals_film() {
+        let shot = scene([0, 0]).shots.remove(0);
+        let [near, far] = [0, 1].map(|i| shot.cameras[i].degrees().unwrap());
+        assert!((near - 94.707).abs() < 0.01, "{near}");
+        assert!((far - 45.784).abs() < 0.01, "{far}");
         let lens = |field_of_view| {
             Camera {
                 field_of_view,
@@ -463,7 +475,6 @@ mod tests {
             }
             .degrees()
         };
-        assert!((lens(1.0).unwrap() - 57.29578).abs() < 1e-3);
         assert_eq!(lens(60.0), Some(60.0));
         for none in [0.0, -1.0, 200.0, f32::NAN] {
             assert_eq!(lens(none), None);

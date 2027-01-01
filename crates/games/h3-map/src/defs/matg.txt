@@ -4,7 +4,9 @@
 # player_information and falling_damage, and the grenade slots (h3_map::weapon; docs/games/h3/weapon-sim.md),
 # laid out from Assembly's retail plugin; and the twelve language tables (h3_map::locale), 0x44 bytes each
 # from +0x1bc in h3_map::level_info::LANGUAGES order, read on salvation.map
-# (docs/games/h3/notes/2026-12-14-locale-layout.md); their addresses are in the locale section. Every other byte is raw.
+# (docs/games/h3/notes/2026-12-14-locale-layout.md); their addresses are in the locale section;
+# and the width of film every cutscene lens is measured on (h3_map::campaign::films; docs/games/h3/missions.md).
+# Every other byte is raw.
 group matg 0x554 globals
   0xd4 block damage_table 0xc
     0x0 block damage_groups 0x10
@@ -126,6 +128,9 @@ group matg 0x554 globals
       0x4 stringid proxy_material
       0x8 i16 underwater_material_index
       0xa i16 proxy_material_index
+  0x1a4 block cinematics 0x1c
+    0x0 tagref anchor
+    0x10 f32 film_width
   0x1c4 u32 en_string_count
   0x1c8 u32 en_string_data_size
   0x1cc u32 en_index_address

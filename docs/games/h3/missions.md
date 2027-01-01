@@ -220,7 +220,7 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 | Halo 3 | Here |
 |---|---|
 | `camera_set_cinematic_scene` | `camera_set_animation_relative` on the shot's clip, from the scene's flag |
-| The shot's lens | `camera_set_field_of_view` at the first tick's angle, then straight to the last tick's over the shot. A lens that strays more than 2 degrees from that is a loss |
+| The shot's lens | `camera_set_field_of_view` at the first tick's angle, then straight to the last tick's over the shot. The angle is the frame's focal length on the globals' film width (`matg + 0x1a4`, `+0x10`, 76 mm), across a 4:3 picture as Halo 2's is. The angle stored in the frame is for 36 mm and Halo 3 never reads it (`0x82291a38`). A lens that strays more than 2 degrees from that is a loss |
 | `cinematic_scripting_create_and_animate_cinematic_object` | `object_create_anew` in the first shot the actor is in, and `scenery_animation_start_relative` from the anchor in each |
 | The anchor | Halo 3's own anchor object, made at the scene's flag with the first actor |
 | `cinematic_object_get*` | the actor's object name |
