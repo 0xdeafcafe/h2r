@@ -26,6 +26,8 @@ const SEQUENCE_LEN: usize = 0x28;
 const KEY_LEN: usize = 8;
 /// A weight that is all of a shape.
 const WHOLE: f32 = 127.0;
+/// The phoneme that opens the jaw furthest, on Lord Hood and on a marine.
+const WIDEST: u8 = 4;
 /// More rows or keys than this are not a line's.
 const MOST: u32 = 0x1_0000;
 
@@ -34,6 +36,7 @@ const MOST: u32 = 0x1_0000;
 pub struct Mouth {
     /// How open the jaw is, a byte a tick ([`HZ`]), 255 all the way.
     pub curve: Vec<u8>,
+    /// What its face does, if the line has that.
     pub face: Option<Face>,
 }
 
@@ -41,9 +44,11 @@ pub struct Mouth {
 /// starts before the first word and ends after the last.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Face {
+    /// The first second and the last.
     pub span: [f32; 2],
     /// How long the face takes to begin to speak, and to stop.
     pub fade: [f32; 2],
+    /// In order of time.
     pub keys: Vec<Key>,
 }
 
@@ -51,8 +56,11 @@ pub struct Face {
 /// the face doesn't do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Key {
+    /// Milliseconds from the line's start.
     pub ms: i16,
+    /// Each below [`PHONEMES`].
     pub phonemes: [u8; 3],
+    /// How much of each, 127 all of it.
     pub weights: [u8; 3],
 }
 
@@ -92,17 +100,34 @@ impl Face {
 }
 
 impl Mouth {
+    /// Whether it does nothing.
     pub fn is_empty(&self) -> bool {
         self.curve.is_empty() && self.face.is_none()
     }
 
     /// How open the jaw is at `seconds`, 0 to 1, and 0 outside the line.
     pub fn open(&self, seconds: f32) -> f32 {
-        let tick = (seconds * HZ).floor();
+        // A tick's own second can read as a hair before it.
+        let tick = (seconds * HZ + 1e-3).floor();
         if tick < 0.0 {
             return 0.0;
         }
         self.curve.get(tick as usize).map_or(0.0, |b| f32::from(*b) / 255.0)
+    }
+
+    /// Its face, or one that opens as the curve does for a line that has the
+    /// curve alone: a cry, as a rule. `None` for a line with neither.
+    pub fn shapes(&self) -> Option<Face> {
+        if self.face.is_some() || self.curve.is_empty() {
+            return self.face.clone();
+        }
+        let key = |(tick, open): (usize, &u8)| {
+            let ms = i16::try_from((tick as f32 * 1000.0 / HZ) as i32).ok()?;
+            let weight = (f32::from(*open) * WHOLE / 255.0).round() as u8;
+            Some(Key { ms, phonemes: [WIDEST, 0, 0], weights: [weight, 0, 0] })
+        };
+        let keys = self.curve.iter().enumerate().map_while(key).collect();
+        Some(Face { span: [0.0, self.curve.len() as f32 / HZ], fade: [0.0; 2], keys })
     }
 
     /// The seconds after the line's start by which the mouth is done.

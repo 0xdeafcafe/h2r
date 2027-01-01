@@ -97,3 +97,14 @@ fn the_jaw_is_open_by_the_tick_it_is_at() {
     let mouth = read(&mut memory(), 0).unwrap().remove(0);
     assert_eq!([-0.1, 0.01, 0.04, 0.07, 1.0].map(|s| mouth.open(s)), [0.0, 0.0, 1.0, 0.2, 0.0]);
 }
+
+#[test]
+fn a_line_with_a_curve_alone_opens_the_widest_shape_by_it() {
+    let mut mouths = read(&mut memory(), 0).unwrap();
+    let (cry, line) = (mouths.remove(1), mouths.remove(0));
+    assert_eq!(line.shapes(), line.face);
+    let face = cry.shapes().unwrap();
+    assert_eq!(face.keys.iter().map(|k| k.ms).collect::<Vec<_>>(), [0, 33]);
+    assert!((face.shapes(0.0)[4] - 0.4).abs() < 0.01 && (face.shapes(1.0)[4] - 0.8).abs() < 0.01);
+    assert_eq!(Mouth::default().shapes(), None);
+}

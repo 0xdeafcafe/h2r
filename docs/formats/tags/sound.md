@@ -63,8 +63,9 @@ tests read the same layout back):
   key count and first key index, then the shared 4-byte keys (i16 time,
   i16 value × 0.0001). The engine keeps the 12 largest smoothed weights
   and blends those frames as overlays (**E** `0x10de40`, `0x10e530`;
-  [the note](notes/2026-11-24-facial-sequences.md)). Nothing here reads
-  or changes it, and it is kept when a sound is given a mouth;
+  [the note](notes/2026-11-24-facial-sequences.md)). It is
+  kept when a sound is given a mouth. A Halo 3 line brings one
+  ([Mouths](../../games/h3/sound.md#mouths));
 - `fklb` ends the resource.
 
 The two locators that find the data and the descriptors are the element's

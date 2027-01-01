@@ -1,8 +1,8 @@
 # Halo 3 ambient sound in the Halo 2 engine
 
 Status: Partly built (slice 9 of [import.md](import.md)). The acoustics palette (background loops, inside cluster loops, sound environments) and every sound scenery (Valhalla's 77) convert and are placed. Not yet heard in game.
-Code: `crates/games/h3-map/src/sound.rs` (`snd!` through `ugh!`), `crates/games/h3-assets/src/sounds.rs` (decode, encode, store), `crates/games/h3-convert/src/acoustics.rs` (palettes, clusters), `crates/games/h3-convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/games/h3-convert/src/scenario.rs`, `sounds()` in `crates/games/h3-import/src/h3_store_import.rs`, `sound_scenery_step` in `crates/games/h3-import/src/h3_store_level.rs`. Tests: `h3-map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3-convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
-Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-sound-evidence.md) (Guardian's sounds), [notes/2026-12-06-sound-scenery-evidence.md](notes/2026-12-06-sound-scenery-evidence.md) (sound scenery, Halo 2's cluster ambience).
+Code: `crates/games/h3-map/src/sound.rs` (`snd!` through `ugh!`), `crates/games/h3-map/src/mouth.rs` (a line's mouth), `crates/games/h3-assets/src/sounds.rs` (decode, encode, store), `crates/games/h3-convert/src/acoustics.rs` (palettes, clusters), `crates/games/h3-convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/games/h3-convert/src/scenario.rs`, `sounds()` in `crates/games/h3-import/src/h3_store_import.rs`, `sound_scenery_step` in `crates/games/h3-import/src/h3_store_level.rs`. Tests: `h3-map/src/{sound_tests,mouth_tests}.rs`, `h3-assets/src/sounds_tests.rs`, `h3-convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
+Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-sound-evidence.md) (Guardian's sounds), [notes/2026-12-06-sound-scenery-evidence.md](notes/2026-12-06-sound-scenery-evidence.md) (sound scenery, Halo 2's cluster ambience), [notes/2027-01-01-mouths-evidence.md](notes/2027-01-01-mouths-evidence.md) (mouths).
 
 `h2 import halo3` visits every `snd!`, `lsnd` and `snde` in each source. It exports a loop's tracks once and visits the remaining standalone sounds independently of the scenario. Each failed conversion is recorded by key.
 
@@ -35,7 +35,7 @@ flowchart LR
 | A permutation | `Sound::permutation_bytes` | its chunks joined: one XMA2 stream |
 | Decode | `h3_assets::sounds::convert` | compression 7 (XMA2) only. Mono 22,050 Hz uses the 44,100 Hz scale-factor grid and the single chunk’s playback start. The decoded frame count must equal the declared sample span. Playback stays at 22,050 Hz without resampling. Other rates and layouts use the bitstream trims |
 | Encode | `from_pcm` | four channels mixed to stereo (front, rear of each side averaged), 5.1 by the standard downmix (L + 0.707 C + 0.707 Ls, LFE dropped), 48 kHz to 44.1 kHz, Xbox ADPCM, `CHUNK_LEN` chunks |
-| Store a sound | `SoundSource::read`, `SoundSource::convert`, `PreparedSound::store` | `snd!` header and gestalt rows as H1SD payload. At map build, `tag_writers::sounds::payload::SamplePool::place` keeps each chunk row and shares storage for byte-identical chunks within the map |
+| Store a sound | `SoundSource::read`, `SoundSource::convert`, `PreparedSound::store` | `snd!` header and gestalt rows as H1SD payload, each take's [mouth](#mouths) with it. At map build, `tag_writers::sounds::payload::SamplePool::place` keeps each chunk row and shares storage for byte-identical chunks within the map |
 | Store a loop | `LoopSource::read`, `LoopSource::store` | write the `lsnd` after its sound outcomes are known |
 | Store an environment | `environment_to_store` | the `snde`, words swapped |
 | Palettes, clusters | `h3_convert::acoustics::convert` | an entry is a background and an environment element; a cluster names its entry's |
@@ -79,6 +79,19 @@ The importer uses `sound::available_samples` to distinguish a fully vacant slot 
 An Xbox ADPCM sound with zero play time and only zero-sample permutations, each with one null chunk, also produces a note. A populated unsupported codec remains an error.
 
 `disc_narrows_blank_sounds_require_their_own_takes` checks the indexed samples for Narrows and two ambiguous matches. The flag melee variants share their chunk layout but have different take names. The Elite and Master Chief Wraith driver entries share take names but have different sample counts. Neither permits substituting another sound.
+
+## Mouths
+
+A line of dialogue says what the speaker's mouth does, for each of its takes. `h3_map::mouth` reads it from the `ugh!`'s extra infos, which a `snd!` names by `extra_info_index` and a take by `encoded_permutation_info_index`. `Gestalt::voice` gives each take its own; a line flagged `dont_use_lipsync_data` has none.
+
+| What | In Halo 3 | In Halo 2 |
+|---|---|---|
+| The curve | how open the jaw is, a byte a tick, 30 a second | the same bytes, `PermutationOut::mouth` |
+| The face | keys of a time in milliseconds and up to three of 16 phonemes with a weight each (127 is whole), with the seconds it starts, ends, fades in and fades out | a facial sequence of 16 tracks, one a phoneme (`facial_sequence`), `PermutationOut::facial` |
+
+Halo 2 moves a speaking unit's mouth itself ([sound-instances.md](../../engine/sim-sound/sound-instances.md), "The unit mouth"). A track is a frame of the speaker's `phonemes` clip, which a converted character has ([animation.md](animation.md#faces)). A graph with that clip ignores the curve, and one without it opens its `talk` overlay by the curve. So a line with a curve alone, such as a Brute chieftain's death cry, gets a track that opens the widest phoneme by it (`Mouth::shapes`).
+
+A sound with a face is stored as version 2 of the H1SD payload. Every other sound keeps version 1, so Halo 1's stored sounds are read as they are. A sound whose mouths can't be read, or with more than 128 takes, is stored without them and a note says so.
 
 ## Sound scenery
 

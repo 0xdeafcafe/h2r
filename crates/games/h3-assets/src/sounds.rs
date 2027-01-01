@@ -494,7 +494,7 @@ pub fn from_pcm(s: &Sound, pcm: Vec<Vec<xma::Pcm>>) -> Result<SoundOut> {
                 gain: p.gain,
                 time_ms: u16::try_from(frames as u64 * 1000 / u64::from(rate)).unwrap_or(u16::MAX),
                 mouth: if has_room { p.mouth.curve.clone() } else { Vec::new() },
-                facial: p.mouth.face.as_ref().filter(|_| has_room).map(facial_sequence).unwrap_or_default(),
+                facial: p.mouth.shapes().filter(|_| has_room).as_ref().map(facial_sequence).unwrap_or_default(),
                 chunks: adpcm.chunks(CHUNK_LEN).map(<[u8]>::to_vec).collect(),
             });
         }
