@@ -1,0 +1,89 @@
+# cinematic_scene: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# One scene of a film: who is in it, and its shots, each with a camera for every tick.
+# The scripts it was compiled from are left in it as text, and no field names them.
+group cisc 0x78 cinematic_scene
+  0x0 stringid name
+  0x4 ascii anchor 0x20
+  0x24 enum16 reset_object_lighting 0=default 1=do_not_reset 2=reset
+  0x3c block objects 0x74
+    0x0 ascii name 0x20
+    0x20 stringid identifier
+    0x24 stringid variant_name
+    0x28 tagref animation_graph
+    0x38 tagref object
+    0x48 flags32 flags 0=placed_manually 1=comes_from_game 2=name_is_function_call 3=effect_object 4=no_lightmap_shadow 5=player_appearance 6=arbiter_appearance
+    0x4c flags32 shots_active
+    0x50 flags32 override_creation_flags
+    0x68 block attachments 0x38
+      0x0 stringid marker_name
+      0x4 ascii object_name 0x20
+      0x24 stringid object_marker_name
+      0x28 tagref object
+  0x48 block shots 0xa4
+    0x14 flags32 flags 0=instant_auto_exposure 1=force_exposure 2=generate_looping_script
+    0x18 f32 environment_darken
+    0x1c f32 forced_exposure
+    0x20 block lights 0x18
+      0x0 tagref light
+      0x10 i32 object_index
+      0x14 stringid marker_name
+    0x2c block clip_planes 0x2c
+      0x0 point3 center
+      0xc vector3 direction
+      0x18 i32 first_frame
+      0x1c i32 last_frame
+      0x20 block objects 0x4
+        0x0 i32 object_index
+    0x38 block dialogue 0x24
+      0x0 tagref sound
+      0x10 i32 frame
+      0x14 f32 scale
+      0x18 stringid speaker
+      0x1c stringid sound_effect
+      0x20 stringid subtitle
+    0x44 block music 0x18
+      0x0 flags32 flags 0=stop
+      0x4 tagref sound
+      0x14 i32 frame
+    0x50 block effects 0x1c
+      0x0 tagref effect
+      0x10 i32 frame
+      0x14 stringid marker_name
+      0x18 i32 object_index
+    0x5c block object_functions 0x14
+      0x0 i32 object_index
+      0x4 stringid function_name
+      0x8 block keyframes 0x10
+        0x0 flags32 flags 0=clear
+        0x4 i32 frame
+        0x8 f32 value
+        0xc f32 interpolation_ticks
+    0x68 block cortana_effects 0x14
+      0x0 tagref effect
+      0x10 i32 frame
+    0x94 i32 frame_count
+    0x98 block frames 0x44
+      0x0 point3 position
+      0xc vector3 forward
+      0x18 vector3 up
+      0x24 f32 horizontal_field_of_view
+      0x28 f32 horizontal_film_aperture
+      0x2c f32 focal_length
+      0x30 flags32 depth_of_field 0=enabled
+      0x34 f32 near_focal_distance
+      0x38 f32 far_focal_distance
+      0x3c f32 focal_depth
+      0x40 f32 blur_amount
+  0x54 block extra_cameras 0x14
+    0x0 stringid name
+    0x4 stringid type
+    0x8 block shots 0xc
+      0x0 block frames 0x48
+        0x0 flags32 flags 0=enabled
+        0x4 point3 position
+        0x10 vector3 forward
+        0x1c vector3 up
+        0x28 f32 horizontal_field_of_view
+        0x2c f32 horizontal_film_aperture
+        0x30 f32 focal_length
+  0x74 i32 version

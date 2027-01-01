@@ -1,0 +1,20 @@
+# cinematic: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# A film: its scenes in order. The scripts it was compiled from are left in it as text, and no field names them.
+group cine 0xb0 cinematic
+  0x0 flags32 scenes_played
+  0x4 block shots_played 0x4
+    0x0 flags32 shots
+  0x10 tagref scenario
+  0x20 i32 zone_set_index
+  0x24 stringid name
+  0x28 enum16 channel 0=letterbox 1=briefing 2=perspective 3=bink_briefing 4=cortana_effect
+  0x2c flags32 flags 0=outro
+  0x30 f32 easing_in_seconds
+  0x34 f32 easing_out_seconds
+  0x38 colorf fade_in_color
+  0x44 i32 fade_in_ticks
+  0x48 colorf fade_out_color
+  0x54 i32 fade_out_ticks
+  0x58 tagref bink_movie
+  0x7c block scenes 0x10
+    0x0 tagref scene
