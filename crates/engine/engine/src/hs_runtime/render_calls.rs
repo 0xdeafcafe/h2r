@@ -240,10 +240,10 @@ mod tests {
         let a = real(&mut t, 2.4);
         let lights = t.call(index("film_lights_set"), "film_lights_set", VOID, &[a]);
         t.script("lights", 0, VOID, lights);
-        let (a, b) = (t.value(OBJECT, 0xe001_0002), real(&mut t, 0.1));
+        let (a, b) = (t.literal(OBJECT, "chief", 0xe001_0002), real(&mut t, 0.1));
         let keep = t.call(index("film_light_keep"), "film_light_keep", VOID, &[a, b]);
         t.script("keep", 0, VOID, keep);
-        let object = t.value(OBJECT, 0xe001_0002);
+        let object = t.literal(OBJECT, "chief", 0xe001_0002);
         let side = [0.0, 0.6, 0.8, 1.0, 0.5, 0.25].map(|v| real(&mut t, v));
         let all: Vec<_> = [object].into_iter().chain(side).collect();
         let lamp = t.call(index("film_light_add"), "film_light_add", VOID, &all);

@@ -89,6 +89,7 @@ const STARTS: &[(&str, Purpose)] = &[
     ("sun_", Light),
     ("time_of_day_", Light),
     ("cloud_cover_", Light),
+    ("film_light", Light),
     ("hud_", Hud),
     ("show_hud", Hud),
     ("activate_", Hud),
