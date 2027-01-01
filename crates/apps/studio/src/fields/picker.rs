@@ -539,13 +539,16 @@ fn reference(
                 if list.is_empty() {
                     words::muted(ui, "No matching tags");
                 }
+                // One name column: a weapon's glyph widens every row.
+                let glyphs = list.iter().any(|t| t.group.0 == *b"weap");
                 for i in ListClipper::new(list.len()).items_height(height).begin(ui).iter() {
                     let t = list[i];
                     let leaf = crate::app::tag_tree::leaf(&t.name);
                     let label = format!("{leaf}##{}##pick-t{i}", t.name);
                     let kind = row::kind_name(doc, t.group);
-                    let mark = crate::ui::kit::weapon_mark::of(&::tags::defs::fourcc_text(t.group), &t.name);
-                    let item = Row::from_label(&label).icon(crate::ui::tags::class::icon(t.group)).mark(mark)
+                    let mark = crate::ui::kit::weapon_mark::of(&::tags::defs::fourcc_text(t.group), &t.name)
+                        .or(glyphs.then_some(crate::ui::kit::weapon_mark::Mark::Icon));
+                    let item = Row::from_label(&label).icon(crate::ui::tags::class::icon(t.group)).mark_in(mark, crate::ui::kit::weapon_mark::NARROW)
                         .note(&kind).does("Click to preview or double-click to use this tag");
                     if d.pick(item, open.cursor == Some(i)) {
                         open.cursor = Some(i);

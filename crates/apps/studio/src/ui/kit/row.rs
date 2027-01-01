@@ -231,7 +231,7 @@ impl<'a> Row<'a> {
 
     /// The icon of a tag's class, or the game's own glyph of the item it is.
     pub(crate) fn tag(self, group: map::FourCC, path: &str) -> Self {
-        let mark = super::weapon_mark::of(&tags::defs::fourcc_text(group), path);
+        let mark = super::weapon_mark::listed(&tags::defs::fourcc_text(group), path);
         self.icon(crate::ui::tags::class::icon(group)).mark_in(mark, super::weapon_mark::NARROW)
     }
 
