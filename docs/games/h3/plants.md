@@ -62,7 +62,7 @@ Plants in the cache can be edited with ick's plant brush. Baked plants are part 
 
 | Way | Carries |
 |---|---|
-| Cache | a colour a plant. `field::lit_byte` picks the byte that shows a middling albedo as Halo 3's tone curve does at the level's own exposure. That is the middle of what the camera moves between, so each view moves the kept light to its own exposure along the same curve (`h3_render::exposure::Driver::frame`, `native_render::plant_light`) |
+| Cache | a colour a plant. `h3_tags::plant_light` picks the byte that shows a middling albedo as Halo 3's tone curve does at the level's own exposure. That is the middle of what the camera moves between, so each view moves the kept light to its own exposure along the same curve (`h3_render::exposure::Driver::frame`, `native_render::plant_light`) |
 | Geometry | a texel a plant in one lightmap page after the structure's own, the same whichever way a surface faces |
 
 The shaded and sun looks are worked out once a plant, as the mean over its vertices, from the sky's sun.

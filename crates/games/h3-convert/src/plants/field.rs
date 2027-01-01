@@ -18,8 +18,6 @@ use h1_convert::structure as h1s;
 use h3_map::resource::MapSet;
 use h3_map::tag::Struct;
 use h3_map::{FourCc, H3Map, TagId as H3Id};
-use h3_render::exposure::{plant_light, plant_stops};
-use h3_render::world::exposure_of_stops;
 use h3_tags::shader::Family;
 use level_packs::lightmap_bundle::{ShLevel, ShPage, f16_pack};
 use map::TagId;
@@ -47,6 +45,8 @@ const UPRIGHT: f32 = 0.5;
 /// The coefficient of a flat light in a page: `L00` times this is the light
 /// a surface takes of it (`0.886227 / pi`).
 const FLAT: f32 = 0.282_094_8;
+/// Halo 3's scale from stops to its frame.
+const FRAME: f32 = 0.669_43;
 
 /// One plant of a structure.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -413,12 +413,13 @@ fn cached(p: &Placed, light: V3, exposure: f32) -> Plant {
 /// The byte of Halo 2's instance light that shows an exposed light as Halo
 /// 3's frame does. The view's own exposure moves it again as it is drawn.
 fn lit_byte(exposed: f32) -> u32 {
-    (plant_light(exposed) * 255.0).round().min(255.0) as u32
+    (h3_tags::plant_light::kept(exposed) * 255.0).round().min(255.0) as u32
 }
 
 /// What a camera of `stops` multiplies light by before the frame.
 pub fn exposure(camera: Option<&level_packs::lightmap_bundle::Exposure>) -> f32 {
-    exposure_of_stops(camera.map_or(0.0, plant_stops))
+    let stops = camera.map_or(0.0, |e| h3_tags::plant_light::stops(e.auto, e.exposure, [e.minimum, e.maximum]));
+    FRAME * stops.exp2()
 }
 
 /// The turn that brings a plant's own forward to `forward`: Halo 2 turns

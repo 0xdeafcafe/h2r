@@ -18,6 +18,7 @@
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
+use h3_tags::plant_light;
 use level_packs::lightmap_bundle::{Bundle, Exposure, ExposureWeights, Feedback};
 use native_render::exposure::{Clock, Constants, Settings};
 pub use native_render::exposure::{GRID, INTENSITY, Live, live};
@@ -155,41 +156,9 @@ impl DerefMut for Reducer {
     }
 }
 
-/// The albedo a plant's kept light is right for.
-pub const PLANT_ALBEDO: f32 = 0.2;
-
-/// The stops a level's plants are made at: the camera's own, or the middle
-/// of what it moves between.
-pub fn plant_stops(e: &Exposure) -> f32 {
-    match e.auto {
-        true => (e.minimum + e.maximum) / 2.0,
-        false => e.exposure.clamp(e.minimum.min(e.maximum), e.maximum.max(e.minimum)),
-    }
-}
-
-/// The light a plant shows for an exposed one: Halo 2 draws
-/// `texel * 2 * light`, both ends in the frame's gamma, and Halo 3 the
-/// root of its tone curve, `1.5 x - 0.5 x^3` of the lit colour. The two are
-/// one at [`PLANT_ALBEDO`].
-pub fn plant_light(exposed: f32) -> f32 {
-    let x = (exposed.max(0.0) * PLANT_ALBEDO).min(1.0);
-    (x * (1.5 - 0.5 * x * x)).sqrt() / PLANT_ALBEDO.sqrt() * 0.5
-}
-
-/// The kept light to the one `gain` times as exposed.
+/// The kept light of a plant to the one `gain` times as exposed.
 fn plant_curve(gain: f32) -> native_render::plant_light::Curve {
-    native_render::plant_light::Curve::of(|kept| {
-        // [`plant_light`] only rises: halving finds what it was made of.
-        let (mut low, mut high) = (0.0f32, 1.0 / PLANT_ALBEDO);
-        for _ in 0..24 {
-            let mid = (low + high) / 2.0;
-            match plant_light(mid) < kept {
-                true => low = mid,
-                false => high = mid,
-            }
-        }
-        plant_light(low * gain)
-    })
+    native_render::plant_light::Curve::of(|light| plant_light::kept(plant_light::exposed(light) * gain))
 }
 
 /// The law an H3 world draws with and its clock: stepped once each
@@ -284,7 +253,9 @@ impl Driver {
             }
         }
         let camera = self.camera();
-        native_render::plant_light::set(plant_curve(camera.exposure / exposure_of_stops(plant_stops(&self.made_of.0))));
+        let e = &self.made_of.0;
+        let made_at = plant_light::stops(e.auto, e.exposure, [e.minimum, e.maximum]);
+        native_render::plant_light::set(plant_curve(camera.exposure / exposure_of_stops(made_at)));
         camera
     }
 }
