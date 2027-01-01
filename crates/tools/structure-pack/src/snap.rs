@@ -14,7 +14,7 @@ use crate::foot::Stood;
 use crate::level::{EMPTY, Level, grow, placement, points};
 use crate::matter::Words;
 use crate::recipe::{Recipe, Volume};
-use crate::rim::{Across, OpenEdge, rim};
+use crate::rim::{Across, OpenEdge, rim_while};
 use crate::take::take;
 use crate::volume::{Convex, Side};
 
@@ -110,24 +110,26 @@ impl Cost {
         if !is_below(0.0) {
             return None;
         }
-        let edges = rim(level, &taken, words);
         let stood = Stood::new(level, &taken, words);
         let mut out = Cost {
             all: 0.0,
             area: taken.area,
             cuts: BTreeMap::new(),
         };
-        for e in &edges {
-            if stood.grounds(recipe, e) {
-                continue;
+        // The edges are found one at a time: most places are given up long
+        // before the last.
+        rim_while(level, &taken, words, |e| {
+            if stood.grounds(recipe, &e) {
+                return true;
             }
-            out.all += e.length() * counts(level, &taken.faces[e.face as usize].face, e);
-            if !is_below(out.all) {
-                return None;
-            }
+            out.all += e.length() * counts(level, &taken.faces[e.face as usize].face, &e);
             if let Across::Cut(side) = e.across {
                 *out.cuts.entry(side).or_default() += e.length();
             }
+            is_below(out.all)
+        });
+        if !is_below(out.all) {
+            return None;
         }
         out.all += apart;
         Some(out)

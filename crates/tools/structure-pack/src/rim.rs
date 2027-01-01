@@ -101,15 +101,18 @@ impl Stretches {
     /// The stretches of `ends`, in units along it, that edges of faces other
     /// than `but` run along.
     pub fn along(&self, ends: [Vec3; 2], within: &[Vec3; 2], but: u32) -> Vec<([f32; 2], u32)> {
-        let near: BTreeSet<u32> = Stretches::cells(ends, within)
+        let mut near: Vec<u32> = Stretches::cells(ends, within)
             .filter_map(|c| self.cells.get(&c))
             .flatten()
             .copied()
             .collect();
+        near.sort_unstable();
+        near.dedup();
+        let line = Line::new(ends);
         near.into_iter()
-            .map(|i| self.list[i as usize])
+            .map(|i| &self.list[i as usize])
             .filter(|(_, face)| *face != but)
-            .filter_map(|(other, face)| Some((shared(ends, other, TOUCH)?, face)))
+            .filter_map(|(other, face)| Some((line.shared(*other, TOUCH)?, *face)))
             .collect()
     }
 }
@@ -117,23 +120,44 @@ impl Stretches {
 /// The stretch of `a`, in units along it, that `b` runs along no further off
 /// than `touch`.
 pub(crate) fn shared(a: [Vec3; 2], b: [Vec3; 2], touch: f32) -> Option<[f32; 2]> {
-    let run = sub(a[1], a[0]);
-    let far = length(run);
-    let way = normalize(run);
-    let [s, e] = b.map(|p| dot(sub(p, a[0]), way));
-    if (e - s).abs() < 1e-4 {
-        return None;
+    Line::new(a).shared(b, touch)
+}
+
+/// An edge that many are held against.
+struct Line {
+    ends: [Vec3; 2],
+    far: f32,
+    way: Vec3,
+}
+
+impl Line {
+    fn new(ends: [Vec3; 2]) -> Line {
+        let run = sub(ends[1], ends[0]);
+        Line {
+            ends,
+            far: length(run),
+            way: normalize(run),
+        }
     }
-    let (low, high) = (s.min(e).max(0.0), s.max(e).min(far));
-    if high - low < 1e-3 {
-        return None;
+
+    /// As [`shared`].
+    fn shared(&self, b: [Vec3; 2], touch: f32) -> Option<[f32; 2]> {
+        let Line { ends: a, far, way } = *self;
+        let [s, e] = b.map(|p| dot(sub(p, a[0]), way));
+        if (e - s).abs() < 1e-4 {
+            return None;
+        }
+        let (low, high) = (s.min(e).max(0.0), s.max(e).min(far));
+        if high - low < 1e-3 {
+            return None;
+        }
+        let off = |t: f32| {
+            let on_a = lerp(a[0], a[1], t / far);
+            let on_b = lerp(b[0], b[1], (t - s) / (e - s));
+            length(sub(on_a, on_b))
+        };
+        (off(low) <= touch && off(high) <= touch).then_some([low, high])
     }
-    let off = |t: f32| {
-        let on_a = lerp(a[0], a[1], t / far);
-        let on_b = lerp(b[0], b[1], (t - s) / (e - s));
-        length(sub(on_a, on_b))
-    };
-    (off(low) <= touch && off(high) <= touch).then_some([low, high])
 }
 
 /// What of `0..far` none of `covered` is over, but for slivers.
@@ -156,8 +180,23 @@ fn twice_area(p: [Vec3; 3]) -> f32 {
 
 /// Every open edge of `taken`, by face.
 pub fn rim(level: &Level, taken: &Taken, words: &Words) -> Vec<OpenEdge> {
+    let mut out = Vec::new();
+    rim_while(level, taken, words, |edge| {
+        out.push(edge);
+        true
+    });
+    out
+}
+
+/// The open edges of [`rim`], one at a time, for as long as `more` says so.
+pub(crate) fn rim_while(
+    level: &Level,
+    taken: &Taken,
+    words: &Words,
+    mut more: impl FnMut(OpenEdge) -> bool,
+) {
     if taken.faces.is_empty() {
-        return Vec::new();
+        return;
     }
     let within = [
         taken.bounds[0].map(|x| x - 0.05),
@@ -203,7 +242,6 @@ pub fn rim(level: &Level, taken: &Taken, words: &Words) -> Vec<OpenEdge> {
         .map(|c| ((c.face, usize::from(c.corner)), c.side))
         .collect();
 
-    let mut out = Vec::new();
     for (i, f) in taken.faces.iter().enumerate() {
         let p = points(&f.face);
         if twice_area(p) <= FLAT {
@@ -235,7 +273,7 @@ pub fn rim(level: &Level, taken: &Taken, words: &Words) -> Vec<OpenEdge> {
                 let mut keep = |span: [f32; 2], across: Across| {
                     let [(from, uv), (to, uw)] = span.map(part);
                     let ends = [from, to];
-                    out.push(OpenEdge {
+                    more(OpenEdge {
                         face: i as u32,
                         ends,
                         uv: [uv, uw],
@@ -243,10 +281,12 @@ pub fn rim(level: &Level, taken: &Taken, words: &Words) -> Vec<OpenEdge> {
                         facing: normalize(cross(sub(to, from), normal)),
                         across,
                         door: doorway(&level.structure.openings, ends),
-                    });
+                    })
                 };
                 if let Some(side) = cuts.get(&(i as u32, k)) {
-                    keep(span, Across::Cut(*side));
+                    if !keep(span, Across::Cut(*side)) {
+                        return;
+                    }
                     continue;
                 }
                 let mut beside = theirs.along(whole, &within, f.from);
@@ -257,12 +297,13 @@ pub fn rim(level: &Level, taken: &Taken, words: &Words) -> Vec<OpenEdge> {
                         face,
                         matter: made_of(face),
                     });
-                    keep(span, across);
+                    if !keep(span, across) {
+                        return;
+                    }
                 }
             }
         }
     }
-    out
 }
 
 fn rank(matter: Matter) -> u8 {
