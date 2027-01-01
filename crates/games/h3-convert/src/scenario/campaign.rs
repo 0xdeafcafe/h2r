@@ -608,6 +608,7 @@ fn build<R: Read + Seek>(
         )?;
     }
     let opening_only = steps.is_empty() && further.is_none();
+    let whole = further.is_some();
     let mut further = match further {
         Some(groups) => Further::build(mission, opening, level, active, partitions, steps, groups, &mut changes, &mut bsps)?,
         None => Further::default(),
@@ -711,7 +712,11 @@ fn build<R: Read + Seek>(
     } else if map.header().name == "110_hc" {
         cortana::write(&mut root, &mut refs, map, mission, opening.script_pitch, steps, return_slot)?;
     } else if map.header().name == "120_halo" {
-        halo::write(&mut root, map, mission, opening.script_pitch, steps)?;
+        // Its hand-made route needs names the whole mission has used up, and
+        // the mission's own scripts replace it.
+        if !whole {
+            halo::write(&mut root, map, mission, opening.script_pitch, steps)?;
+        }
     } else if map.header().name == "100_citadel" {
         covenant::write(&mut root, map, mission, opening)?;
     } else if film {
