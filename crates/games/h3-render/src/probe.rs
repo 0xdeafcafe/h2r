@@ -89,6 +89,46 @@ pub fn white() -> Probe {
     mean_texel(&[])
 }
 
+/// `probe` as a film lights its object (default.xex `0x8257f0c8`): a share of
+/// it, and each lamp as a directional light whose third-order SH shows its
+/// colour on a white surface that faces it (`0x823008e8`, `0x821624a0`).
+/// Retail sums nine coefficients. A probe holds four and the light along its
+/// own direction, so each light's part of the third band is taken along there.
+pub fn lit_by_a_film(probe: &Probe, lit: &native_render::film_lights::Lit) -> Probe {
+    /// 16 pi / 17, the scale of a directional light of three bands.
+    const WHOLE: f32 = 16.0 * std::f32::consts::PI / 17.0;
+    const BANDS: [f32; 2] = [0.282_094_8, 0.488_602_5];
+    let mut out = probe.map(|row| row.map(|v| v * lit.keep));
+    for lamp in &lit.lamps {
+        let [x, y, z] = lamp.toward;
+        for c in 0..3 {
+            let light = lamp.color[c] * WHOLE;
+            for (row, v) in [BANDS[0], -BANDS[1] * y, BANDS[1] * z, -BANDS[1] * x].into_iter().enumerate() {
+                out[row][c] += light * v;
+            }
+        }
+    }
+    let Some(along) = dominant(&out) else { return out };
+    let share = |toward: [f32; 3]| {
+        let c: f32 = (0..3).map(|i| toward[i] * along[i]).sum();
+        0.5 * (3.0 * c * c - 1.0)
+    };
+    let own = dominant(probe).map_or(0.0, share);
+    for c in 0..3 {
+        let lamps: f32 = lit.lamps.iter().map(|l| l.color[c] * WHOLE * share(l.toward)).sum();
+        out[c][3] = (out[c][3] * own + lamps).max(0.0);
+    }
+    out
+}
+
+/// The direction most of a probe's light comes from.
+fn dominant(probe: &Probe) -> Option<[f32; 3]> {
+    let lum = |k: usize| (0..3).map(|c| probe[k][c] * crate::reference::LUMINANCE[c]).sum::<f32>();
+    let raw = [-lum(3), -lum(1), lum(2)];
+    let len = raw.iter().map(|v| v * v).sum::<f32>().sqrt();
+    (len > 0.0).then(|| raw.map(|v| v / len))
+}
+
 impl Probes {
     /// The probes of `world`'s cluster and instance parts that `looks`
     /// draw with a chart in `bundle`. With no bundle every probe is

@@ -83,8 +83,9 @@ pub const STRUCTURE: u32 = 266;
 /// A bush lets whoever walks into it through.
 /// A face makes the words it says: in a film over its clips, and in play by the two
 /// face clips its graph has, from the mouths its lines carry.
-/// A film is seen through lenses as wide as Halo 3's, each shot at its own exposure.
-pub const LEVEL: u32 = 285;
+/// A film is seen through lenses as wide as Halo 3's, each shot at its own exposure
+/// and its actors under its own lights.
+pub const LEVEL: u32 = 286;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

@@ -3,6 +3,7 @@
 //! and what is heard and seen in it. What happens when is in the mission's
 //! own scripts, which name all of it by its place here.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
 use crate::tag::Struct;
@@ -83,6 +84,53 @@ pub struct Effect {
     pub actor: Option<usize>,
 }
 
+/// How an actor is lit in a shot, in place of some of the level's light.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Look {
+    /// The share of the level's light he keeps.
+    pub level_light: f32,
+    pub lamps: Vec<Lamp>,
+    /// How many lights that move with him he has besides.
+    pub carried: usize,
+}
+
+/// A light on one actor, placed by two angles from the shot's first camera,
+/// in degrees.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lamp {
+    /// Round the line of sight, from above: 90 is from the right.
+    pub direction: f32,
+    /// From behind the camera at 0 to behind the actor at 180.
+    pub front_back: f32,
+    pub intensity: f32,
+    pub color: [f32; 3],
+}
+
+impl Lamp {
+    /// What a white surface facing it shows (default.xex `0x822b9110`).
+    pub fn light(&self) -> [f32; 3] {
+        let strength = (self.intensity.exp2() - 1.0).clamp(0.0, 1024.0);
+        self.color.map(|c| c * strength)
+    }
+
+    /// Towards it from the actor, where `camera` is (`0x82300d90`).
+    pub fn toward(&self, camera: &Camera) -> [f32; 3] {
+        let (f, u) = (camera.forward, camera.up);
+        let left = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]];
+        let (sin, cos) = self.direction.to_radians().sin_cos();
+        let (off, along) = self.front_back.to_radians().sin_cos();
+        std::array::from_fn(|i| -(along * f[i] + sin * off * left[i] - cos * off * u[i]))
+    }
+}
+
+/// An actor's look in a shot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Light {
+    pub look: Option<TagId>,
+    /// Who, by his place among the scene's actors.
+    pub actor: Option<usize>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shot {
     pub cameras: Vec<Camera>,
@@ -92,6 +140,9 @@ pub struct Shot {
     pub speech: Vec<Speech>,
     pub music: Vec<Music>,
     pub effects: Vec<Effect>,
+    pub lights: Vec<Light>,
+    /// How much darker all but the lamps is: 1 is eight stops.
+    pub darker: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -111,6 +162,8 @@ pub struct Film {
     /// The zone set it is played in.
     pub zone_set: Option<usize>,
     pub scenes: Vec<Scene>,
+    /// The looks its shots give their actors, by [`TagId`].
+    pub looks: BTreeMap<u32, Look>,
 }
 
 /// The name of a string ID.
@@ -192,12 +245,18 @@ impl Shot {
             marker: string(e, "marker_name", named),
             actor: e.int("object_index").and_then(|i| usize::try_from(i).ok()),
         });
+        let lights = rows(row, "lights").iter().map(|l| Light {
+            look: tag(l, "light"),
+            actor: l.int("object_index").and_then(|i| usize::try_from(i).ok()),
+        });
         Self {
             cameras: rows(row, "frames").iter().map(|f| Camera::of(f, film)).collect(),
             screen: Vec::new(),
             speech: speech.collect(),
             music: music.collect(),
             effects: effects.collect(),
+            lights: lights.collect(),
+            darker: row.float("environment_darken").filter(|v| v.is_finite()).unwrap_or(0.0),
         }
     }
 }
@@ -277,6 +336,7 @@ fn film<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Film> {
             .int("zone_set_index")
             .and_then(|i| usize::try_from(i).ok()),
         scenes: Vec::new(),
+        looks: BTreeMap::new(),
     };
     for id in rows(&root, "scenes").iter().map(|row| tag(row, "scene")) {
         // A scene is named by its row too.
@@ -289,7 +349,30 @@ fn film<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Film> {
             map.string_id(id).unwrap_or_default().to_owned()
         }));
     }
+    let lights = film.scenes.iter().flat_map(|s| &s.shots).flat_map(|s| &s.lights);
+    for id in lights.filter_map(|l| l.look).collect::<Vec<_>>() {
+        if !film.looks.contains_key(&id.0) {
+            film.looks.insert(id.0, Look::of(&map.read_typed(id)?.root));
+        }
+    }
     Ok(film)
+}
+
+impl Look {
+    fn of(root: &Struct) -> Self {
+        let number = |s: &Struct, field| s.float(field).unwrap_or(0.0);
+        let lamps = rows(root, "lamps").iter().map(|l| Lamp {
+            direction: number(l, "direction"),
+            front_back: number(l, "front_back"),
+            intensity: number(l, "intensity"),
+            color: three(l, "color"),
+        });
+        Self {
+            level_light: number(root, "level_light"),
+            lamps: lamps.collect(),
+            carried: rows(root, "lights").len(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -460,6 +543,22 @@ mod tests {
         );
         assert!(screen([0, 0]).is_empty());
         assert!(screen([1, 0]).is_empty(), "one tick of it is a leftover");
+    }
+
+    #[test]
+    fn a_lamp_is_placed_from_the_camera() {
+        // Looking along y: its left is -x.
+        let camera = Camera { forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], ..Camera::default() };
+        let toward = |direction, front_back| {
+            let lamp = Lamp { direction, front_back, ..Lamp::default() };
+            lamp.toward(&camera).map(|v| v.round() as i32)
+        };
+        assert_eq!(toward(0.0, 0.0), [0, -1, 0], "from the camera");
+        assert_eq!(toward(0.0, 180.0), [0, 1, 0], "from behind him");
+        assert_eq!(toward(0.0, 90.0), [0, 0, 1], "from above");
+        assert_eq!(toward(90.0, 90.0), [1, 0, 0], "from the right");
+        let lamp = Lamp { intensity: 2.0, color: [1.0, 0.5, 0.0], ..Lamp::default() };
+        assert_eq!(lamp.light(), [3.0, 1.5, 0.0]);
     }
 
     #[test]

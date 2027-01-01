@@ -38,6 +38,12 @@ const CAMERA: &str = "camera_set_animation_relative";
 const LENS: &str = "camera_set_field_of_view";
 /// Gives the exposure back to the level.
 const EXPOSURE_BACK: &str = "render_exposure_fade_out";
+/// What lights a shot's actors.
+const LIGHTS: &str = "film_lights_set";
+const KEEP: &str = "film_light_keep";
+const LAMP: &str = "film_light_add";
+/// The stops in one of [`films::Shot::darker`] (default.xex `0x822b9420`).
+const DARKER: f32 = 8.0;
 const PLAY: &str = "scenery_animation_start_relative";
 const MAKE: &str = "object_create_anew";
 /// What a film can't be without, with how many arguments.
@@ -98,6 +104,8 @@ pub(crate) struct Stage {
     actors: BTreeMap<Role, String>,
     /// The name of the anchor that stands on a flag.
     anchors: BTreeMap<String, String>,
+    /// How each of their flags is turned: what is ahead, left and up there.
+    turns: BTreeMap<String, [[f32; 3]; 3]>,
     /// The object name of the camera of each film's screens.
     screens: BTreeMap<usize, String>,
     /// The first call of each shot by which its scene's anchor stands, with
@@ -183,6 +191,9 @@ pub fn stage(root: &mut Block, refs: &mut Refs, program: &Program, names: &mut N
             continue;
         }
         let Some(name) = set.add(&anchor, place, names, refs) else { break };
+        if let Some(at) = set.flags.get(place) {
+            films.stage.turns.insert(flag.clone(), axes(at.rotation));
+        }
         films.stage.anchors.insert(flag, name);
     }
     // One who is in many scenes is one object, made again for each.
@@ -563,6 +574,15 @@ pub fn rewrite<'a>(t: &mut Translator<'a>, name: &str, e: &'a Expr, frame: Optio
             let marker = Node::name(&effect.marker);
             statement(Node::call("effect_new_on_object_marker", [Node::name(path), Node::name(on), marker]))
         }
+        ("cinematic_lights_initialize_for_shot", [shot]) => {
+            let here = t.scene?;
+            let lit = lights(t, here, number(shot)?)?;
+            statement(lit)
+        }
+        ("cinematic_lights_destroy", []) => {
+            t.halo2.taking(LIGHTS, 1)?;
+            statement(Node::call(LIGHTS, [real(0.0)]))
+        }
         (FADE, [r, g, b, ticks]) => {
             let colour = [r, g, b].map(|c| t.value(c, types::REAL, frame).node);
             let ticks = t.value(ticks, types::SHORT, frame).node;
@@ -574,10 +594,50 @@ pub fn rewrite<'a>(t: &mut Translator<'a>, name: &str, e: &'a Expr, frame: Optio
             let off = if films.stage.screens.is_empty() { None } else { t.screens.off(t.halo2) };
             let lens = Node::call(LENS, [real(USUAL_LENS), Node::atom("0")]);
             let lit = t.halo2.taking(EXPOSURE_BACK, 1).map(|_| Node::call(EXPOSURE_BACK, [real(0.0)]));
-            statement(Node::begin([lens, off.unwrap_or(Node::Nothing), lit.unwrap_or(Node::Nothing)]))
+            let dark = t.halo2.taking(LIGHTS, 1).map(|_| Node::call(LIGHTS, [real(0.0)]));
+            let ends = [off, lit, dark].map(|n| n.unwrap_or(Node::Nothing));
+            statement(Node::begin([lens].into_iter().chain(ends)))
         }
         _ => return None,
     })
+}
+
+/// Ahead, left and up of what is turned by a yaw and a pitch.
+fn axes([yaw, pitch, _]: [f32; 3]) -> [[f32; 3]; 3] {
+    let ((sy, cy), (sp, cp)) = (yaw.sin_cos(), pitch.sin_cos());
+    [[cy * cp, sy * cp, sp], [-sy, cy, 0.0], [-cy * sp, -sy * sp, cp]]
+}
+
+/// The lights of a shot: how much of the level's each of its actors keeps, and
+/// the lamps he has of his own, placed from the shot's first camera.
+fn lights(t: &mut Translator<'_>, (film, scene): (usize, usize), shot: usize) -> Option<Node> {
+    t.halo2.taking(LIGHTS, 1)?;
+    let names = t.names;
+    let stage = &names.films.stage;
+    let of = names.films.all.get(film)?.as_ref()?;
+    let scene_of = of.scenes.get(scene)?;
+    let taken = scene_of.shots.get(shot)?;
+    let camera = taken.cameras.first()?;
+    let turn = stage.turns.get(&scene_of.anchor.to_ascii_lowercase())?;
+    let mut steps = vec![Node::call(LIGHTS, [real(taken.darker * DARKER)])];
+    for light in &taken.lights {
+        let Some(object) = light.actor.and_then(|a| stage.actors.get(&(film, scene, a))) else { continue };
+        let Some(look) = light.look.and_then(|id| of.looks.get(&id.0)) else { continue };
+        if look.carried > 0 {
+            t.counts.unplaced("an actor's light in a film that is not from one side only");
+        }
+        steps.push(Node::call(KEEP, [Node::name(object), real(look.level_light)]));
+        for lamp in &look.lamps {
+            let (toward, color) = (lamp.toward(camera), lamp.light());
+            if color.iter().all(|&c| c < 0.001) {
+                continue;
+            }
+            let toward: [f32; 3] = std::array::from_fn(|i| (0..3).map(|k| toward[k] * turn[k][i]).sum());
+            let numbers = toward.into_iter().chain(color).map(|v| real((v * 1e4).round() / 1e4));
+            steps.push(Node::call(LAMP, [Node::name(object)].into_iter().chain(numbers)));
+        }
+    }
+    Some(Node::begin(steps))
 }
 
 /// The camera of a shot, and its lens.

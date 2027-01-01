@@ -77,6 +77,7 @@ const FILES: &[(&str, &str)] = &[
     ("mdlg", include_str!("defs/mdlg.txt")),
     ("cine", include_str!("defs/cine.txt")),
     ("cisc", include_str!("defs/cisc.txt")),
+    ("nclt", include_str!("defs/nclt.txt")),
 ];
 
 /// Bytes of a block field in a struct: count, address, one more word.

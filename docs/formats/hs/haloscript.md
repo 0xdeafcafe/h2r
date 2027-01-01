@@ -442,6 +442,9 @@ call of one, for a map that goes to the original game
 | `(cloud_cover_fade <coverage> <seconds>)` | real, real | glides the coverage from its value now to the target over `seconds` of game time (30 ticks a second; `cloud_cover::fade`, run each frame by `cloud_cover::advance`), then holds it; 0 seconds sets it at once; a pause stops it |
 | `(render_exposure <stops> <seconds>)` | real, real | takes the exposure of a level with [Halo 3's](../../games/h3/materials.md#exposure) to `stops` over `seconds` of game time and holds it (`scripted_exposure::set`); nothing on any other level |
 | `(render_exposure_fade_out <seconds>)` | real | gives the exposure back to the level over `seconds` of game time (`scripted_exposure::release`) |
+| `(film_lights_set <darker>)` | real | a film's shot starts: no object has lights of its own, and all but those is `darker` stops darker (`film_lights::set`) |
+| `(film_light_keep <object> <share>)` | object, real | leaves the object `share` of the level's light (`film_lights::keep`); a Halo 3 object only |
+| `(film_light_add <object> <x> <y> <z> <red> <green> <blue>)` | object, six reals | lights the object from the side `x y z` points to (`film_lights::add`) |
 | `(time_of_day_get)` | none | answers the clock hour as a real, 0 to 24, or -1 when no time of day is set or no hook is installed (`sun_live::time_now`) |
 
 Each returns void, bar `time_of_day_get`, and never touches sim state. The engine has no render

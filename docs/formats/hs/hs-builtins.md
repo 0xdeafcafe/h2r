@@ -87,7 +87,8 @@ script runs on. It never runs the lifted evaluator. `H2_GAPS=panic` (set by
 
 The host builtins (`sun_set`, `sun_sweep`, `sun_strength`, `sun_reset`,
 `time_of_day_set`, `time_of_day_speed`, `time_of_day_fade`, `time_of_day_get`, `cloud_cover_set`,
-`cloud_cover_fade`, `render_exposure`, `render_exposure_fade_out`;
+`cloud_cover_fade`, `render_exposure`, `render_exposure_fade_out`,
+`film_lights_set`, `film_light_keep`, `film_light_add`;
 [haloscript.md](haloscript.md#host-builtins)) have no evaluator. The runtime
 binds them as `sim_script::Native`s by builtin name
 (`engine::hs_runtime::render_calls::natives`); `Vm::binding` answers

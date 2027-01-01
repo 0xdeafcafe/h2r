@@ -2,7 +2,8 @@
 //! docs/formats/hs/haloscript.md, "Host builtins"): `sun_set`, `sun_sweep`,
 //! `sun_strength`, `sun_reset`, `time_of_day_set`, `time_of_day_speed`,
 //! `time_of_day_fade`, `time_of_day_get`, `cloud_cover_set`,
-//! `cloud_cover_fade`, `render_exposure` and `render_exposure_fade_out`. They have no evaluator in the guest, so
+//! `cloud_cover_fade`, `render_exposure`, `render_exposure_fade_out`,
+//! `film_lights_set`, `film_light_keep` and `film_light_add`. They have no evaluator in the guest, so
 //! the VM runs them here, bound by name as `sim_script::Native`s
 //! ([`natives`]), never through the engine adapter.
 //!
@@ -44,6 +45,12 @@ pub enum SunCall {
     Exposure { stops: f32, seconds: f32 },
     /// `(render_exposure_fade_out <seconds>)`.
     ExposureRelease(f32),
+    /// `(film_lights_set <darker>)`.
+    FilmLights(f32),
+    /// `(film_light_keep <object> <share>)`.
+    FilmKeep { object: u32, share: f32 },
+    /// `(film_light_add <object> <x> <y> <z> <red> <green> <blue>)`.
+    FilmLamp { object: u32, toward: [f32; 3], color: [f32; 3] },
 }
 
 /// What the game installs to answer a [`SunCall`].
@@ -148,6 +155,19 @@ pub fn natives() -> Natives {
             dispatch(SunCall::ExposureRelease(c.arguments[0].real()));
             Ok(Cell::ZERO)
         }))
+        .with(Native::new("film_lights_set", |_, c| {
+            dispatch(SunCall::FilmLights(c.arguments[0].real()));
+            Ok(Cell::ZERO)
+        }))
+        .with(Native::new("film_light_keep", |_, c| {
+            dispatch(SunCall::FilmKeep { object: c.arguments[0].0, share: c.arguments[1].real() });
+            Ok(Cell::ZERO)
+        }))
+        .with(Native::new("film_light_add", |_, c| {
+            let three = |at: usize| std::array::from_fn(|i| c.arguments[at + i].real());
+            dispatch(SunCall::FilmLamp { object: c.arguments[0].0, toward: three(1), color: three(4) });
+            Ok(Cell::ZERO)
+        }))
         .with(Native::new("time_of_day_get", |_, _| Ok(Cell::from_real(time_now()))))
 }
 
@@ -162,6 +182,7 @@ mod tests {
 
     const VOID: u16 = 4;
     const REAL: u16 = 6;
+    const OBJECT: u16 = 50;
 
     static SEEN: Mutex<Vec<SunCall>> = Mutex::new(Vec::new());
     /// The hook is process-wide: the tests that use it take turns.
@@ -216,6 +237,17 @@ mod tests {
         let a = real(&mut t, 0.5);
         let eback = t.call(index("render_exposure_fade_out"), "render_exposure_fade_out", VOID, &[a]);
         t.script("eback", 0, VOID, eback);
+        let a = real(&mut t, 2.4);
+        let lights = t.call(index("film_lights_set"), "film_lights_set", VOID, &[a]);
+        t.script("lights", 0, VOID, lights);
+        let (a, b) = (t.value(OBJECT, 0xe001_0002), real(&mut t, 0.1));
+        let keep = t.call(index("film_light_keep"), "film_light_keep", VOID, &[a, b]);
+        t.script("keep", 0, VOID, keep);
+        let object = t.value(OBJECT, 0xe001_0002);
+        let side = [0.0, 0.6, 0.8, 1.0, 0.5, 0.25].map(|v| real(&mut t, v));
+        let all: Vec<_> = [object].into_iter().chain(side).collect();
+        let lamp = t.call(index("film_light_add"), "film_light_add", VOID, &all);
+        t.script("lamp", 0, VOID, lamp);
         let scenario = t.scenario();
         catalog.observe(&scenario).unwrap();
         let image = VmImage::without_stubs();
@@ -247,6 +279,9 @@ mod tests {
             SunCall::CoverFade { coverage: 0.9, seconds: 10.0 },
             SunCall::Exposure { stops: -0.7, seconds: 1.2 },
             SunCall::ExposureRelease(0.5),
+            SunCall::FilmLights(2.4),
+            SunCall::FilmKeep { object: 0xe001_0002, share: 0.1 },
+            SunCall::FilmLamp { object: 0xe001_0002, toward: [0.0, 0.6, 0.8], color: [1.0, 0.5, 0.25] },
         ];
         assert_eq!(seen.len(), want.len());
         for w in want {

@@ -19,6 +19,7 @@ pub const HOST_DESCRIPTOR: u32 = u32::MAX;
 
 const VOID: u16 = 4;
 const REAL: u16 = 6;
+const OBJECT: u16 = 50;
 
 /// A builtin the host adds after retail's table: its name, return type,
 /// parameter types and usage. It has no evaluator address; the VM runs it
@@ -106,6 +107,24 @@ pub const HOST_BUILTINS: &[HostBuiltin] = &[
         return_type: VOID,
         parameters: &[REAL],
         usage: "(render_exposure_fade_out <seconds>): gives the exposure back to the level over `seconds` of game time",
+    },
+    HostBuiltin {
+        name: "film_lights_set",
+        return_type: VOID,
+        parameters: &[REAL],
+        usage: "(film_lights_set <darker>): takes a film's lights off every object, and makes all else `darker` stops darker",
+    },
+    HostBuiltin {
+        name: "film_light_keep",
+        return_type: VOID,
+        parameters: &[OBJECT, REAL],
+        usage: "(film_light_keep <object> <share>): leaves the object `share` of the level's light, 0 to 1",
+    },
+    HostBuiltin {
+        name: "film_light_add",
+        return_type: VOID,
+        parameters: &[OBJECT, REAL, REAL, REAL, REAL, REAL, REAL],
+        usage: "(film_light_add <object> <x> <y> <z> <red> <green> <blue>): lights the object from the side x y z points to",
     },
 ];
 

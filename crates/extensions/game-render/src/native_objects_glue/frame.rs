@@ -507,7 +507,7 @@ impl Glue {
                 // frame follows them (the assault rifle's counter).
                 let functions = if section.native.is_empty() { Default::default() } else { records.get(object.handle).map(|r| r.functions).unwrap_or_default() };
                 for part in section.native.iter().filter(|_| !body_only) {
-                    if !h3.add(h3_resident.as_ref(), model, object.sphere, object.lighting.as_ref(), (colours, functions), section, part, &mut made) {
+                    if !h3.add(h3_resident.as_ref(), model, object.handle, object.sphere, object.lighting.as_ref(), (colours, functions), section, part, &mut made) {
                         h1.add(h1_resident.as_ref(), model, section, part, &mut made);
                     }
                 }
@@ -706,12 +706,12 @@ impl Glue {
 #[derive(Default)]
 struct H3Draws {
     opaque: Vec<h3_render::objects::Draw>,
-    /// The probe of the object last added, by its sphere.
-    probe: Option<(([f32; 3], f32), h3_render::probe::Probe)>,
+    /// The probe of the object last added, by its handle and sphere.
+    probe: Option<((u32, ([f32; 3], f32)), h3_render::probe::Probe)>,
 }
 
 impl H3Draws {
-    /// Part `native` of `section` of `model`, an object whose bounding
+    /// Part `native` of `section` of `model`, the object `object` whose bounding
     /// sphere is `sphere` with change colours `colours` and, a weapon,
     /// `functions` values: drawn when it is a resident Halo 3 part
     /// (true), else left to the Halo 1 family (false).
@@ -720,6 +720,7 @@ impl H3Draws {
         &mut self,
         resident: Option<&h3_render::objects::H3Objects>,
         model: u32,
+        object: u32,
         sphere: ([f32; 3], f32),
         lighting: Option<&Lighting>,
         (colours, functions): (h3_render::reference::ChangeColours, frame_scene::FunctionValues),
@@ -742,13 +743,17 @@ impl H3Draws {
         made.parts += 1;
         made.opaque += 1;
         let probe = match self.probe {
-            Some((at, probe)) if at == sphere => probe,
+            Some((of, probe)) if of == (object, sphere) => probe,
             _ => {
                 let probe = h3_render::objects::level().map_or_else(
                     || h3_render::object_light::record_probe(lighting),
                     |level| level.probes().at_sphere(sphere.0, sphere.1),
                 );
-                self.probe = Some((sphere, probe));
+                let probe = match native_render::film_lights::of(object) {
+                    Some(lit) => h3_render::probe::lit_by_a_film(&probe, &lit),
+                    None => probe,
+                };
+                self.probe = Some(((object, sphere), probe));
                 probe
             }
         };

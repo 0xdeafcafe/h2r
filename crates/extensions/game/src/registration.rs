@@ -65,7 +65,8 @@ pub fn register_frame_sink() {
 /// `sun_reset` and the `time_of_day_*` ones (the clock `sun.time` and
 /// `sun.time.speed` drive) and `cloud_cover_set`/`cloud_cover_fade`
 /// (`native_render::cloud_cover`) and the `render_exposure` ones
-/// (`native_render::scripted_exposure`) at the render-only live sun (`native_render::sun_live`;
+/// (`native_render::scripted_exposure`) and the `film_light` ones
+/// (`native_render::film_lights`) at the render-only live sun (`native_render::sun_live`;
 /// docs/formats/hs/haloscript.md, "Host builtins"). Script angles are
 /// degrees; the live sun's are radians. Nothing here reaches sim state.
 #[cfg(feature = "gpu")]
@@ -84,6 +85,11 @@ pub fn register_sun_hook() {
         SunCall::CoverFade { coverage, seconds } => native_render::cloud_cover::fade(coverage, seconds),
         SunCall::Exposure { stops, seconds } => native_render::scripted_exposure::set(stops, seconds),
         SunCall::ExposureRelease(seconds) => native_render::scripted_exposure::release(seconds),
+        SunCall::FilmLights(darker) => native_render::film_lights::set(darker),
+        SunCall::FilmKeep { object, share } => native_render::film_lights::keep(object, share),
+        SunCall::FilmLamp { object, toward, color } => {
+            native_render::film_lights::add(object, native_render::film_lights::Lamp { toward, color });
+        }
     });
     set_time_hook(sun_live::time_now);
 }

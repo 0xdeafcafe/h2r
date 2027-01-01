@@ -239,12 +239,27 @@ A film's clips leave the mouth shut, and the words are in its lines. Each line n
 
 Lord Hood's voice comes from a speaker in the room. A silent line of his own, `..._lipsync`, moves his mouth at the same tick.
 
+### Lights
+
+Each shot gives its actors a look (`nclt`): the share of the level's light an actor keeps, and lamps of his own. A lamp has a colour, a strength and two angles from the shot's first camera.
+
+| Part | What it is |
+|---|---|
+| `direction`, `front_back` | towards the lamp: `-(cos b ahead + sin a sin b left - cos a sin b up)`, `a` and `b` in degrees (`0x82300d90`). `b` 0 is from the camera, and `a` 0 from above |
+| `intensity`, `color` | a white surface facing it shows `color (2^intensity - 1)` (`0x822b9110`), as a directional light of three SH bands (`0x823008e8`) |
+| `level_light` | the share of the level's SH he keeps (`0x8257f0c8`) |
+| `environment_darken` of the shot | all but the lamps is eight stops darker for each 1 of it (`0x8244d778`) |
+| `lights` | `ligh` tags that move with him: left out, counted |
+
+The import works out each lamp's side and colour (`films::Lamp`). The mission's script gives them to the actors by the host builtins `film_lights_set`, `film_light_keep` and `film_light_add`, and `h3_render::probe::lit_by_a_film` mixes them into the object's probe.
+
 ### What a film leaves out
 
 | Part | State |
 |---|---|
 | `render_exposure`, `render_exposure_fade_out` | the host builtins of the same names ([haloscript.md](../../formats/hs/haloscript.md#host-builtins)) |
-| Its own lights, clip planes and depth of field | left out, counted by name |
+| `cinematic_lights_initialize_for_shot`, `cinematic_lights_destroy` | the lamps of each actor in the shot ([Lights](#lights)) |
+| Its clip planes and depth of field | left out, counted by name |
 | A face's mood | left out: a mouth makes its neutral shapes, whatever the brows do |
 | The screens of `030la`, `040lb` and `120la`, and the wall hanging of `100lc` | show what they do with no camera: of the missions whose films ask for one only "Crow's Nest" has the camera object |
 | What an actor wears or holds by his look, and the player's own colours | left off. A weapon the film lists as an actor is there |

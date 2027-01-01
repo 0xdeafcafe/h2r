@@ -1,0 +1,16 @@
+# new_cinematic_lighting: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# How one actor of a film is lit in one shot (docs/games/h3/missions.md, "Lights").
+# Read from Crow's Nest's 250 and the code that sums them (default.xex 0x822b9030, 0x82300d90).
+group nclt 0x1c new_cinematic_lighting
+  0x0 block lamps 0x20
+    0x4 f32 direction
+    0x8 f32 front_back
+    0xc f32 intensity
+    0x10 vector3 color
+    0x1c f32 spread
+  0xc block lights 0x20
+    0x4 f32 direction
+    0x8 f32 front_back
+    0xc f32 distance
+    0x10 tagref light
+  0x18 f32 level_light
