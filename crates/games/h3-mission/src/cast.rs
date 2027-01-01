@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1_store::Refs;
+use h3_convert::scenario::squad_starts::stands;
 use h3_convert::structure::key;
 use h3_map::H3Map;
 use h3_map::tag::Struct;
@@ -146,12 +147,14 @@ impl<R: Read + Seek> Palettes<'_, R> {
     }
 
     fn start(&self, start: &Struct, team: &Struct, losses: &mut Losses) -> Option<Start> {
-        if int(start, "reference_frame_index") != -1 {
-            losses.add("a start stands on a moving object, which Halo 2's squads have no frame for: left out");
+        let Some((position, facing)) = stands(self.scenario, start) else {
+            losses.add("a start rides a giant, which Halo 2's squads have no frame for: left out");
             return None;
-        }
+        };
         let character = match self.either(start, team, "character_type_index", "character_palette", "character", CHAR) {
             Pick::Found(key) => key,
+            // An empty vehicle, which is placed as one ([`crate::names::Ridden`]).
+            Pick::Unset if [start, team].iter().any(|row| int(row, "vehicle_type_index") != -1) => return None,
             Pick::Unset => {
                 losses.add("a start names no character: left out");
                 return None;
@@ -188,8 +191,8 @@ impl<R: Read + Seek> Palettes<'_, R> {
         let script = [start, team].into_iter().map(|row| text(row, "placement_script_name")).find(|s| !s.is_empty());
         Some(Start {
             name: self.string(start, "name"),
-            position: floats(start, "position"),
-            facing: floats(start, "facing"),
+            position,
+            facing,
             flags: start_flags(int(start, "flags").max(0) as u32, losses),
             place_on: int(start, "place_on") as u16,
             character,

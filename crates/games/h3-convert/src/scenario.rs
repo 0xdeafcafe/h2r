@@ -39,6 +39,7 @@ pub mod campaign;
 #[path = "scenario/sky_attachments.rs"]
 mod sky_children;
 pub use sky_children::{SkyAttachment, apply_zone_skies, sky_attachments};
+pub mod squad_starts;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -569,6 +570,16 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("effect_scenery", "effect_scenery_palette", "effect_scenery"),
     ("crates", "crates_palette", "crate"),
 ];
+
+/// The tag of each row of the scenario's vehicle palette.
+pub fn vehicle_palette<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct) -> Vec<Option<Object>> {
+    let entries = scnr.block("vehicle_palette").unwrap_or_default();
+    let tag = |e: &Struct| {
+        let r = e.tag_ref("vehicle").filter(|r| !r.datum.is_none())?;
+        Some(Object { group: map.tag_group(r.datum).ok()?.to_string(), path: map.tag_name(r.datum)?.to_owned() })
+    };
+    entries.iter().map(tag).collect()
+}
 
 /// The scenario's creature palette, flock palette and flocks into
 /// [`Source::creatures`], [`Source::flock_tags`] and

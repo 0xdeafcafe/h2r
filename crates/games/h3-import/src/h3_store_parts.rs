@@ -93,7 +93,8 @@ pub const STRUCTURE: u32 = 266;
 /// An actor knows how each vehicle is driven.
 /// Every body a mission's squads wear has a Halo 2 unit to stand on, a giant's aside.
 /// An effect a script sets off is imported, and a script's folder takes the
-/// things in it that have no name.
+/// things in it that have no name. A squad stands on what it is placed on,
+/// and an empty vehicle of one is there.
 pub const LEVEL: u32 = 295;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its

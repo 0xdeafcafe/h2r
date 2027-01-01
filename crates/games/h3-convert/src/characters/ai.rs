@@ -222,6 +222,10 @@ fn variants<R: Read + Seek>(
         // The unitless Flood parent names a default variant without a
         // model slot. Concrete units must still name their exact hlmt row.
         match model {
+            Some(_) if index == -1 => {
+                lost.push(format!("variant {name} is not one of the model's: left out"));
+                continue;
+            }
             None if index == -1 => {}
             Some(names) if names.get(index as usize) == Some(&sid) => {}
             _ => return Err(invalid(format!("variant {name} does not match hlmt index {index}"))),
@@ -289,8 +293,9 @@ fn properties(
                     }
                     Val::Int(kept)
                 }
-                Some(Value::Int(20)) if role == STALKER && field == "general" && name == "actor_type" => {
-                    lost.push("H2 has no Stalker actor class. It uses the Pure Form parent’s Flood class without transformations.".into());
+                // The Stalker, the ranged form and the tank.
+                Some(Value::Int(20..=22)) if field == "general" && name == "actor_type" => {
+                    lost.push("H2 has no Pure Form actor class. It uses the Pure Form parent’s Flood class without transformations.".into());
                     Val::Int(9)
                 }
                 Some(Value::Int(n)) if name == "actor_type" && (0..=19).contains(n) => Val::Int(*n),

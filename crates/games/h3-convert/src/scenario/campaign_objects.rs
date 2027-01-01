@@ -1,4 +1,5 @@
 //! The opening's direct, script-addressable object blocks.
+use super::squad_starts::{RIDES, ride_name};
 use super::*;
 use map::limits::Limits;
 use map::scenario_layout::{OBJECT_NAME_STRIDE, OBJECT_NAMES};
@@ -243,6 +244,7 @@ pub(super) fn write<R: Read + Seek>(
         })
     } else { None };
     sky_children::validate_bound(src)?;
+    let rides = squad_starts::rides(s);
     for (unique, p) in src.placements.iter().enumerate() {
         if sky_children::bound(src, p) {
             continue;
@@ -255,6 +257,11 @@ pub(super) fn write<R: Read + Seek>(
                 .checked_shl(p.bsp as u32)
                 .ok_or_else(|| invalid("invalid environment BSP"))?;
             if bit & mask == 0 {
+                continue;
+            }
+            None
+        } else if p.block == RIDES {
+            if !(-1..32).contains(&p.bsp) || (p.bsp >= 0 && 1u32 << p.bsp & mask == 0) {
                 continue;
             }
             None
@@ -280,7 +287,7 @@ pub(super) fn write<R: Read + Seek>(
         let target = match p.block {
             // The actor step exports the biped for this mission. Require
             // that export just as we require a campaign vehicle's own tag.
-            "bipeds" | "weapons" | "vehicles" | "equipment" => (level.items)(object),
+            "bipeds" | "weapons" | "vehicles" | RIDES | "equipment" => (level.items)(object),
             "sound_scenery" => (level.sound_scenery)(object).map(|(key, bounds)| {
                 sound = Some(bounds);
                 key
@@ -294,7 +301,7 @@ pub(super) fn write<R: Read + Seek>(
                 continue;
             }
         };
-        if matches!(p.block, "bipeds" | "weapons" | "vehicles" | "equipment") && to != key {
+        if matches!(p.block, "bipeds" | "weapons" | "vehicles" | RIDES | "equipment") && to != key {
             return Err(invalid(format!("campaign placement requires {key}, got {to}")));
         }
         if matches!(p.block, "controls" | BSP_CONTROLS) && &to.group.0 == b"mach" {
@@ -369,6 +376,21 @@ pub(super) fn write<R: Read + Seek>(
                 && row.int("variant_name").is_some_and(|id| id != 0)
             {
                 b.string_id(0x34, string(map, row, "variant_name")?);
+            }
+        }
+        if p.block == RIDES {
+            if names.len() >= Limits::ENGINE.object_names - FILM_NAMES {
+                misses.add(level.key.clone(), "no name is free for a squad's empty vehicle", true);
+                continue;
+            }
+            let mut entry = Block::zeroed(OBJECT_NAME_STRIDE as usize);
+            name32(&mut entry, 0, &ride_name(p.index))?;
+            entry.put_u16(0x20, l.ty as u16).put_u16(0x22, placed.placements.len() as u16);
+            b.put_u16(placement::NAME, names.len() as u16);
+            names.push(entry);
+            let variant = rides.get(p.index).and_then(|r| map.string_id(r.variant)).filter(|v| !v.is_empty());
+            if let Some(variant) = variant {
+                b.string_id(0x34, variant);
             }
         }
         for why in losses {

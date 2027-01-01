@@ -457,6 +457,11 @@ impl<'a> Translator<'a> {
         }
     }
 
+    /// The empty vehicles of the squad an argument names.
+    pub fn ridden(&self, e: &'a Expr, frame: Option<&Frame<'a, '_>>) -> Vec<&crate::names::Ridden> {
+        self.token(e, frame).map(|name| self.names.ridden(name)).unwrap_or_default()
+    }
+
     /// What an argument was called with, and where that stands.
     fn source<'r, 's>(
         &self,
@@ -559,6 +564,9 @@ impl<'a> Translator<'a> {
             }
             if actors {
                 return Value::of(Node::name(name), types::AI);
+            }
+            if let Some(vehicle) = self.names.ridden(name).first() {
+                return Value::of(Node::name(&vehicle.object), types::OBJECT_NAME);
             }
         } else if has(want) {
             return Value::of(Node::name(name), want);

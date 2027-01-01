@@ -248,7 +248,8 @@ fn tags_named(mission: &Mission, ty: &str) -> Result<BTreeSet<String>> {
     let program = Program::read(&mission.scenario.root)?;
     let played = program.scripts.iter().filter(|s| !calls::is_film(&s.root)).flat_map(|s| s.root.walk());
     let named = played.filter(|e| e.ty == ty && matches!(e.kind, Kind::Literal(_)));
-    Ok(named.filter_map(|e| e.name.clone()).filter(|name| !name.is_empty() && name != "none").collect())
+    let named = named.filter_map(|e| e.name.as_deref()).filter(|name| !name.is_empty() && *name != "none");
+    Ok(named.map(|name| names::tag_path(name).to_owned()).collect())
 }
 
 /// The editor folders the mission's scripts make or remove whole.

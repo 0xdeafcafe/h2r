@@ -29,6 +29,7 @@ use h1_assets::sky::h1::Fog;
 use h1_store::key::Game;
 use h1_store::{Built, Error as StoreError, LevelEntry, LevelKind, Outcome, Source, Store};
 use h3_convert::arsenal;
+use h3_convert::scenario::squad_starts::RIDES;
 use h3_convert::scenario::{self, BspRef, Level, Object, Report};
 use h3_map::resource::MapSet;
 use map::FourCC;
@@ -315,7 +316,7 @@ fn placement_rows(
     let objects: BTreeSet<&Object> = src
         .placements
         .iter()
-        .filter(|p| matches!(p.block, "weapons" | "equipment" | "vehicles"))
+        .filter(|p| matches!(p.block, "weapons" | "equipment" | "vehicles" | RIDES))
         .filter_map(|p| p.object.as_ref())
         .collect();
     let mut lines = Vec::new();
@@ -349,7 +350,7 @@ fn placement_rows(
 
 /// The vehicle objects a scenario places.
 fn vehicle_rows(src: &scenario::Source) -> BTreeSet<Object> {
-    src.placements.iter().filter(|p| p.block == "vehicles").filter_map(|p| p.object.clone()).collect()
+    src.placements.iter().filter(|p| matches!(p.block, "vehicles" | RIDES)).filter_map(|p| p.object.clone()).collect()
 }
 
 /// The folder of the retail Halo 2 multiplayer collections
@@ -896,6 +897,10 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
     scenario::read_flock_params(m, &mut src);
+    if inputs.campaign.is_some() {
+        let vehicles = scenario::vehicle_palette(m, &scnr.root);
+        src.placements.extend(scenario::squad_starts::ride_placements(&scnr.root, &vehicles));
+    }
     step.unmapped.extend(environment_objects(set, &mut src, &scenario::placed_ids(&scnr.root)));
     let mut env_losses = Vec::new();
 

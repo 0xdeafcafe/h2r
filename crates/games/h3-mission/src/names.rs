@@ -7,6 +7,7 @@ use std::io::{Read, Seek};
 
 use h1_store::Refs;
 use h3_convert::scenario::folder_mark;
+use h3_convert::scenario::squad_starts::{ride_name, rides};
 use h3_convert::structure::key;
 use h3_map::H3Map;
 use h3_map::tag::Struct;
@@ -73,6 +74,8 @@ pub struct Names {
     /// The folders whose nameless objects the import gave a name that
     /// starts with [`folder_mark`].
     pub marked: BTreeSet<usize>,
+    /// The empty vehicles of the squads, which the import placed.
+    pub ridden: Vec<Ridden>,
     pub points: Points,
     pub seats: Seats,
     pub cast: Cast,
@@ -84,6 +87,16 @@ pub struct Names {
     pub(crate) asked_tags: RefCell<Vec<TagKey>>,
     pub(crate) asked_flags: RefCell<Vec<(usize, usize)>>,
     pub command_scripts: HashMap<String, u32>,
+}
+
+/// An empty vehicle a squad starts with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ridden {
+    /// The squad's row in Halo 3's scenario, and the start's name.
+    pub squad: usize,
+    pub start: String,
+    pub object: String,
+    pub place_on: u16,
 }
 
 /// The first of the values that stand for a tag until its reference is
@@ -120,7 +133,18 @@ impl Names {
                 *unnamed = unnamed.saturating_sub(named);
             }
         }
+        let squads = rows(scenario, "squads");
+        let ridden = rides(scenario).into_iter().enumerate().filter_map(|(i, ride)| {
+            let object = ride_name(i);
+            objects.iter().any(|(name, placed)| *placed && *name == object).then_some(())?;
+            let [squad, team, start] = ride.at;
+            let start = &rows(&rows(squads.get(squad)?, "fire_teams")[team], "starting_locations")[start];
+            let start = map.string_id(int(start, "name") as u32).unwrap_or_default().to_owned();
+            Some(Ridden { squad, start, object, place_on: ride.place_on })
+        });
+        let ridden = ridden.collect();
         Self {
+            ridden,
             objects,
             volumes: named("trigger_volumes"),
             flags: named("cutscene_flags"),
@@ -156,6 +180,7 @@ impl Names {
     }
 
     fn tag(&self, ty: &str, name: &str) -> Option<u32> {
+        let name = tag_path(name);
         let tag = groups(ty).iter().map(|&g| key(&self.prefix, FourCC(g), name)).find(|k| self.written.contains(k))?;
         let mut asked = self.asked_tags.borrow_mut();
         let i = asked.iter().position(|k| *k == tag).unwrap_or_else(|| {
@@ -163,6 +188,18 @@ impl Names {
             asked.len() - 1
         });
         Some(TAG + i as u32)
+    }
+
+    /// The empty vehicles of what a script calls by an AI's name: a start, a
+    /// squad or a group.
+    pub fn ridden(&self, name: &str) -> Vec<&Ridden> {
+        if self.ridden.is_empty() {
+            return Vec::new();
+        }
+        let start = name.split_once('/').map(|(_, start)| start);
+        let squads = self.cast.units_of(name);
+        let named = |r: &&Ridden| start.is_none_or(|start| r.start.eq_ignore_ascii_case(start));
+        self.ridden.iter().filter(|r| squads.contains(&r.squad)).filter(named).collect()
     }
 
     /// The tag a value of [`Self::value`] stands for.
@@ -232,6 +269,15 @@ impl Names {
     }
 }
 
+/// A tag's path as a script says it, without the kind some are said with
+/// (`invented\boom.effect`).
+pub fn tag_path(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((path, kind)) if !kind.contains('\\') => path,
+        _ => name,
+    }
+}
+
 /// The row of a name, or `#row` itself.
 fn place(names: &[String], name: &str) -> Option<u32> {
     let row = match name.strip_prefix('#') {
@@ -296,6 +342,12 @@ mod tests {
         assert_eq!(n.value("ai", "none"), Some(u32::MAX));
         assert_eq!(n.value("string_id", ""), Some(0));
         assert_eq!(n.value("style", "invented"), None);
+    }
+
+    #[test]
+    fn a_tag_said_with_its_kind_is_the_same_tag() {
+        assert_eq!(tag_path(r"invented\boom.effect"), r"invented\boom");
+        assert_eq!(tag_path(r"invented.v2\boom"), r"invented.v2\boom");
     }
 
     #[test]

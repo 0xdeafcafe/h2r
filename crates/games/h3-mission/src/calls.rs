@@ -247,6 +247,18 @@ pub fn rewrite<'a>(
             let (Named::Task(o, _) | Named::Objective(o)) = t.goal(who, frame)?;
             Value::of(t.goals.alert(o), types::SHORT)
         }
+        // An empty vehicle is an object of the level, no AI's.
+        ("ai_vehicle_get_from_starting_location" | "ai_vehicle_get" | "ai_vehicle_get_from_squad", [who, ..])
+            if !t.ridden(who, frame).is_empty() =>
+        {
+            Value::of(Node::name(&t.ridden(who, frame)[0].object), types::OBJECT_NAME)
+        }
+        ("ai_erase", [who]) if !t.ridden(who, frame).is_empty() => {
+            let gone = t.ridden(who, frame).into_iter().map(|r| Node::call("object_destroy", [Node::name(&r.object)]));
+            let gone = Node::begin(gone.collect::<Vec<_>>());
+            let who = t.token(who, frame).filter(|name| t.names.cast.value(name).is_some());
+            statement(Node::begin(who.map(|name| Node::call("ai_erase", [Node::name(name)])).into_iter().chain([gone])))
+        }
         ("ai_place", [who]) => place(t, who, None, frame)?,
         ("ai_place", [who, count]) => place(t, who, Some(count), frame)?,
         // Halo 2 has no folders: each object in one by its own name.
@@ -411,6 +423,14 @@ fn place<'a>(
         }
         _ => Vec::new(),
     };
+    let empty: Vec<_> = t.ridden(who, frame);
+    let empty = empty.into_iter().map(|r| {
+        on_difficulties(r.place_on, Node::call("object_create_anew", [Node::name(&r.object)]))
+    });
+    let empty: Vec<_> = empty.collect();
+    if squads.iter().all(|s| s.2[1] == 0) && !empty.is_empty() {
+        return Some(statement(Node::begin(empty)));
+    }
     if squads.is_empty() {
         let who = t.value(who, types::AI, frame);
         if who.missing || who.unknown {
@@ -427,7 +447,7 @@ fn place<'a>(
     }
     let known = count.as_ref().and_then(|c| c.known);
     let shares = known.map(|n| share(n, &squads.iter().map(|s| s.2).collect::<Vec<_>>()));
-    let mut placed = Vec::new();
+    let mut placed = empty;
     for (i, (name, place_on, _)) in squads.into_iter().enumerate() {
         let number = match (&count, &shares) {
             (None, _) => None,
