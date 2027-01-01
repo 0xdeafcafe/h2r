@@ -378,9 +378,12 @@ impl CommandPane {
                 }
             }
             let words = asked(self.answered.as_deref().unwrap_or(&self.typed)).1.to_owned();
+            // One with a glyph widens the place of every icon, so that the
+            // names keep one column.
+            let glyphs = found.iter().any(|f| weapon_mark::has_place(&f.tag));
             for n in visible(found.len(), top, body) {
                 ui.set_cursor_screen_pos([left, start + n as f32 * RESULT_H]);
-                if let Some(how) = self.result(ui, n, &found[n], &words, wide) {
+                if let Some(how) = self.result(ui, n, &found[n], &words, wide, glyphs) {
                     go = Some((n, how));
                 }
             }
@@ -462,7 +465,7 @@ impl CommandPane {
     }
 
 
-    fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> Option<Go> {
+    fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32, glyphs: bool) -> Option<Go> {
         let lit = self.on == On::Result(n);
         let id = format!("command-pane-{n}");
         let on = stop(ui, lit, || bare_touch(ui, &label(&f.words, &id), [w, RESULT_H]));
@@ -476,8 +479,9 @@ impl CommandPane {
         let y = on.min[1];
         let mut grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
         let alpha = if f.off.is_some() && !lit { 0.5 } else { 1.0 };
-        if let Some(mark) = weapon_mark::at(&f.tag) {
+        if glyphs {
             let slot = weapon_mark::NARROW;
+            let mark = weapon_mark::at(&f.tag).unwrap_or(weapon_mark::Mark::Icon);
             weapon_mark::draw(ui, mark, f.icon, [grid.icon, mid(y, RESULT_H, slot[1])], slot, alpha, lit);
             grid.name += slot[0] - size::ICON;
         } else {

@@ -31,6 +31,9 @@ pub(crate) const TEXELS: [u32; 2] = [96, 32];
 /// The pictures on the GPU are under this.
 const KEYS: &str = "weapon-mark:";
 
+/// The classes of what has a picture: weapons, equipment, item collections.
+const CLASSES: [&str; 3] = ["weap", "eqip", "itmc"];
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Mark {
     /// It is being read, or this row of a list of weapons is none: the icon,
@@ -56,7 +59,7 @@ thread_local! {
 /// an item collection's `itmc`). None for any other class and for one that has no
 /// picture.
 pub(crate) fn of(class: &str, path: &str) -> Option<Mark> {
-    if path.is_empty() || !matches!(class, "weap" | "eqip" | "itmc") {
+    if path.is_empty() || !CLASSES.contains(&class) {
         return None;
     }
     let key = format!("{class}:{path}");
@@ -76,6 +79,12 @@ pub(crate) fn of(class: &str, path: &str) -> Option<Mark> {
 pub(crate) fn at(address: &str) -> Option<Mark> {
     let (class, path) = address.strip_prefix("tag:").unwrap_or(address).split_once(':')?;
     of(class, path.split(['@', '#']).next().unwrap_or(path)).or((class == "weap").then_some(Mark::Icon))
+}
+
+/// Whether what is at `address` may have a picture.
+pub(crate) fn has_place(address: &str) -> bool {
+    let class = address.strip_prefix("tag:").unwrap_or(address).split(':').next();
+    class.is_some_and(|class| CLASSES.contains(&class))
 }
 
 /// The place in a field `width` wide.

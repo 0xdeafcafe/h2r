@@ -434,6 +434,7 @@ the workspace checks are in
 | `h3-game` | games | Halo 3's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `h3-import` | games | Halo 3 disc conversion for the CLI and browser |  |  |
 | `h3-map` | games | *(no description)* † |  |  |
+| `h3-mission` | games | Halo 3 campaign missions translated whole: their scripts, squads, zones and points written for Halo 2 (docs/games/h3/missions.md) | [missions.md](games/h3/missions.md) |  |
 | `h3-render` | games | Halo 3's side of the engine's render seams: its material families (world, objects, probes, lights, water) and its luminance-driven exposure as a frame stage (docs/games/h3/materials.md) | [materials.md](games/h3/materials.md) | in progress |
 | `h3-sim` | games | Halo 3 biped movement as a native sim system, beside Halo 2's shields and damage (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
