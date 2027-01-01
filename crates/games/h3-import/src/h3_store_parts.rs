@@ -48,7 +48,8 @@ use crate::h3_store_import::CONVERTER;
 /// time.
 /// A structure's plants are in its decorator cache or its own geometry, the
 /// latter lit from a page of their own.
-pub const STRUCTURE: u32 = 265;
+/// Geometry that only lit the lightmaps is left out.
+pub const STRUCTURE: u32 = 266;
 
 /// The level step (`h3_store_level::level`): the placed objects, the
 /// Halo 3 weapons, equipment, projectiles and damage effects, the

@@ -530,8 +530,14 @@ fn int(s: &Struct, name: &str) -> Result<i64> {
         .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
 }
 
+/// Halo 3's part type of geometry that only gives light while a level's
+/// lightmaps are made: lamp glows, quads named `z_invis_lightquad`, and the
+/// logo in front of Crow's Nest's big screen. Nobody sees it in the game.
+pub const LIGHTMAP_ONLY: i64 = 5;
+
 impl MeshDef {
-    /// Reads a `render_geometry_meshes` element.
+    /// Reads a `render_geometry_meshes` element, without the parts that are
+    /// never drawn ([`LIGHTMAP_ONLY`]).
     pub fn from_tag(s: &Struct) -> Result<Self> {
         let mut vertex_buffers = [-1i16; 8];
         for (k, v) in vertex_buffers.iter_mut().enumerate() {
@@ -541,6 +547,7 @@ impl MeshDef {
             .block("parts")
             .ok_or_else(|| invalid("mesh has no parts block"))?
             .iter()
+            .filter(|p| p.int("part_type") != Some(LIGHTMAP_ONLY))
             .map(|p| {
                 Ok(PartDef {
                     material: int(p, "render_method_index")? as i16,

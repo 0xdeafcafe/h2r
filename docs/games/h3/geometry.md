@@ -54,6 +54,8 @@ Declarations 9, 10, 11, 14 are side streams (`geometry::side_stream`): `decode_m
 
 ### Water streams
 
+A part of type 5 (`geometry::LIGHTMAP_ONLY`) is left out. It lit the level while the lightmaps were made and is never drawn: lamp glows, the quads named `z_invis_lightquad` on Guardian and Last Resort, and the logo in front of Crow's Nest's big screen.
+
 A mesh with a water part (`part_flags` bit 3 `is_water_surface`, part type 3, an `rmw ` material) names two more streams. Riverworld's river is eleven cluster meshes so; Guardian has none. Evidence: [notes/2026-12-06-water-streams-evidence.md](notes/2026-12-06-water-streams-evidence.md).
 
 | Stream | `D3DVERTEXELEMENT9` (water vertex type) | Elements | Read by |
