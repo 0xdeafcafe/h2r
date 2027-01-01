@@ -762,7 +762,7 @@ mod tests {
         assert_eq!(extra_cache_bytes(RETAIL, NATIVE_MULTIPLAYER_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT), 240 << 20);
     }
 
-    /// With slot views a store campaign's row is the view's 700 MiB, the
+    /// With slot views a store campaign's row is the view's 1,000 MiB, the
     /// validator answers and accepts up to it, and slots 4 and 5 keep their
     /// host files at 640 MiB: N: grows by nothing for the raise.
     #[test]
@@ -809,7 +809,7 @@ mod tests {
         let m = guest(view, view);
         assert_eq!(m.u32(CAMPAIGN_ROW + 8).unwrap(), view);
         assert_eq!(converted_limit(&m, 0, HEADER, &installed).unwrap(), Some(view));
-        // A 700 MiB store level passes with views, one byte more does not;
+        // A 1,000 MiB store level passes with views, one byte more does not;
         // without views (a 640 MiB ceiling) it is refused.
         let views = store_campaign_file_limit(true);
         assert_eq!(result(view, view, views), REJECTED | 1);

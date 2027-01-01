@@ -603,7 +603,7 @@ pub fn set_slot_views(on: bool) {
 /// cache type's (`map::writer::cache_size_limit`): a store campaign level is
 /// served from the native campaign slots (slots 4 and 5, grown by
 /// `game_core::campaign_cache`, which the header validator reads for it), so
-/// their row is its limit: `VIEW_STORE_CAMPAIGN_FILE_LIMIT` (700 MiB) when
+/// their row is its limit: `VIEW_STORE_CAMPAIGN_FILE_LIMIT` (1,000 MiB) when
 /// the slots are bound as views of their sources ([`set_slot_views`]), else
 /// `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` (`map::writer::store_campaign_file_limit`).
 /// A build over it fails naming the level and the limit. This includes

@@ -87,7 +87,7 @@ This pause/reopen test does not terminate and relaunch the whole runner.
 ## Converted campaign slots
 
 At boot any installed store campaign reserves 640 MiB each for slots 4
-and 5. With `map-copy.alias` their row is 700 MiB, of which the host files
+and 5. With `map-copy.alias` their row is 1,000 MiB, of which the host files
 hold 640 ([Rows past the host files](#rows-past-the-host-files)). This includes Halo 2 scenarios rebuilt from loose tags and imported
 levels loaded directly without a campaign menu manifest. For Halo 2,
 `boot::store_status::campaign_headers` reads the type and internal header
@@ -158,7 +158,7 @@ rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 | shared | `0x448fa4` | 0 | `0x0b400000` | the same |
 | single-player shared | `0x448fb0` | 1 | `0x20800000` | the same |
 | multiplayer | `0x448fbc` | 3 | `0x05000000` | `0x0c800000`, or `0x20800000` with a store multiplayer level |
-| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x28000000` for store campaigns ([above](#converted-campaign-slots)); `0x2bc00000` with `map-copy.alias` ([rows past the host files](#rows-past-the-host-files)) |
+| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x28000000` for store campaigns ([above](#converted-campaign-slots)); `0x3e800000` with `map-copy.alias` ([rows past the host files](#rows-past-the-host-files)) |
 
 | Limit | Where | Multiplayer |
 |---|---|---|
@@ -474,14 +474,14 @@ VFS answers the rest (`vfs::RaisedSlot`, `vfs::Config::raised_slots`).
 
 | | Without views | With views (store campaign installed) |
 |---|---|---|
-| Campaign row (`0x448fc8 + 8`) | 640 MiB | 700 MiB (`VIEW_STORE_CAMPAIGN_FILE_LIMIT`) |
+| Campaign row (`0x448fc8 + 8`) | 640 MiB | 1,000 MiB (`VIEW_STORE_CAMPAIGN_FILE_LIMIT`) |
 | Host file of slot 4, 5 | 640 MiB | 640 MiB (`held`) |
 | N:'s growth (`extra_cache_bytes`) | from 640 | from 640: the raise adds nothing |
 | Validator hook ceiling, store build limit | `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` | `VIEW_STORE_CAMPAIGN_FILE_LIMIT` |
 
 ```
 host file   0 ................ held (640 MiB)
-guest       0 ................ held ........ capacity (700 MiB)
+guest       0 ................ held ........ capacity (1,000 MiB)
                                  | zeros, no host bytes
 bound       0 header | the source's bytes ... | zeros ... capacity
 ```
@@ -514,7 +514,7 @@ Bindings do not carry over a relaunch: the slot is bound again at its next
 copy.
 
 **The store build.** `level_sandbox::file_size_limit` gives a store
-campaign `map::writer::store_campaign_file_limit`, 700 MiB with slot views;
+campaign `map::writer::store_campaign_file_limit`, 1,000 MiB with slot views;
 the boot sets it from the switches (`level_sandbox::set_slot_views`,
 `map_copy_direct::alias_enabled`), on until told. A build over it fails
 naming the level and the limit

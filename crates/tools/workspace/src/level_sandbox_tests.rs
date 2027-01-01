@@ -2158,7 +2158,7 @@ fn level_of(cache_type: map::CacheType, game: Option<level_store::key::Game>) ->
 fn store_campaign_levels_use_the_native_campaign_limit() {
     use map::CacheType::{Campaign, Multiplayer};
     // Slot views are on until the boot says otherwise (`set_slot_views`),
-    // as `map-copy.alias` is: the campaign row is the view's 700 MiB.
+    // as `map-copy.alias` is: the campaign row is the view's 1,000 MiB.
     let native = u64::from(map::writer::VIEW_STORE_CAMPAIGN_FILE_LIMIT);
     let retail = map::writer::cache_size_limit(Campaign).unwrap();
     assert!(native > u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT));

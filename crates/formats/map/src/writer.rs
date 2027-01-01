@@ -1039,7 +1039,7 @@ const _: () = assert!(NATIVE_STORE_CAMPAIGN_FILE_LIMIT < 1 << 30);
 /// of their sources (`map-copy.alias`, docs/runtime/cache-slots.md "Rows
 /// past the host files"): the campaign row's capacity then, which no host
 /// file holds. Raw offsets have 30 bits.
-pub const VIEW_STORE_CAMPAIGN_FILE_LIMIT: u32 = 700 << 20;
+pub const VIEW_STORE_CAMPAIGN_FILE_LIMIT: u32 = 1000 << 20;
 const _: () = assert!(VIEW_STORE_CAMPAIGN_FILE_LIMIT > NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
 const _: () = assert!(VIEW_STORE_CAMPAIGN_FILE_LIMIT < 1 << 30);
 
