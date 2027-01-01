@@ -150,7 +150,7 @@ connection to hold `session.claim`.
 | `player.goto_status` | read | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.bot` | act | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
 | `player.bot_status` | read | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
-| `campaign.route` | read | [`campaign.route`](agent-api-sim.md#campaignroute-the-levels-waypoints) |
+| `campaign.route` | read | [`campaign.route`](agent-api-sim.md#campaignroute-the-levels-waypoints). Each volume also gives its box: `corner`, `axes` (forward, left, up) and `size` along each |
 | `campaign.waits` | read | [`campaign.waits`](agent-api-sim.md#campaignwaits) |
 | `campaign.checkpoint` | read | [`campaign.checkpoint`](agent-api-sim.md#campaigncheckpoint) |
 | `campaign.revert` | act | [`campaign.revert`](agent-api-sim.md#campaignrevert) |
