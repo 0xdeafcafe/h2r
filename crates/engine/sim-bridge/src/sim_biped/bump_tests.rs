@@ -38,7 +38,7 @@ fn bump(cheats: Cheats, bumper: u32, contact: Option<(u8, u32)>) -> (Step, u32) 
         None => 0xe0ff_0042,
     };
     table.clear_dirty();
-    let mut host = BipedCalls { cx: cx.clone(), top: 0, held: 0, table, object, stores: None, solid: false };
+    let mut host = BipedCalls { cx: cx.clone(), top: 0, held: 0, table, object, stores: None, solid: false, gathered: Vec::new() };
     let _scope = TickScope::enter(cheats);
     let mut body: EntryFuture = Box::pin(async move {
         use sim_objects::biped::BipedHost;

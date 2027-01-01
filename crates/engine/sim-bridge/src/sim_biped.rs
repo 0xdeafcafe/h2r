@@ -1399,6 +1399,7 @@ fn scaled_landing_does_not_force_depletion_even_at_full_share() {
         object: 1,
         stores: None,
         solid: false,
+        gathered: Vec::new(),
     };
     // The initialized packet has no owner, a full share and zero flags.
     host.put(s.at(8), &NONE.to_le_bytes());
@@ -1432,6 +1433,7 @@ fn a_nested_damage_call_releases_the_movement_stores_even_with_a_clean_table() {
         object: 1,
         stores: Some(Default::default()),
         solid: false,
+        gathered: Vec::new(),
     };
     // Suspend at the guest boundary, before the damage host takes the stores.
     {
