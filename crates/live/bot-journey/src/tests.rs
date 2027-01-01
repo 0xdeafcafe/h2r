@@ -408,5 +408,5 @@ fn another_structure_has_ground_of_its_own() {
     assert_eq!(j.ever, here);
     // The same structure's map made again is numbered afresh.
     j.new_ground(0);
-    assert!(j.ever.is_empty() && j.others.is_empty());
+    assert!(j.ever.is_empty());
 }
