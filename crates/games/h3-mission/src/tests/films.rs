@@ -3,14 +3,16 @@
 //! comes back.
 
 use h1_store::Refs;
+use h3_convert::faces::Spoken;
 use h3_map::campaign::films::{Actor, Camera, Film, Scene, Shot, Speech};
+use h3_map::mouth::Mouth;
 use map::FourCC;
 use map::build::Block;
 use tags::repo::TagKey;
 
 use super::*;
 use crate::blocks::{at, half, name_in, put_rows, split};
-use crate::films::{Cast, Films, Sound, stage};
+use crate::films::{Cast, Films, Sound, said_over, stage};
 
 const FILMING: &[(&str, &str, &[&str])] = &[
     ("camera_set_animation_relative", "void", &["animation_graph", "string_id", "unit", "cutscene_flag"]),
@@ -190,4 +192,26 @@ fn a_film_s_screens_show_what_their_own_camera_sees() {
     let off = "(if (> h3_screen 0) (pvs_clear)) (set h3_screen 0) (texture_camera_off)";
     assert!(texts["shot_1"].contains(off), "{}", texts["shot_1"]);
     assert_eq!(texts["h3_screens"], format!("(script continuous h3_screens (if (= h3_screen 1) {aim}))"));
+}
+
+#[test]
+fn a_line_goes_on_over_the_clips_of_the_shots_after_it() {
+    let mut films = films();
+    let scene = &mut films.all[0].as_mut().unwrap().scenes[0];
+    scene.actors.iter_mut().for_each(|a| a.graph = Some(TagId(3)));
+    let line = |sound, frame| Speech { sound: Some(TagId(sound)), frame, speaker: "Guard".into(), ..Speech::default() };
+    scene.shots[0].speech = vec![line(7, 1), line(8, 0)];
+    let scripts = vec![
+        shot(0, vec![plays(0, "guard", "walks"), plays(1, "gate", "opens")]),
+        shot(2, vec![plays(0, "guard", "stops")]),
+    ];
+    let program = Program { scripts, globals: Vec::new() };
+    let long = Mouth { curve: vec![200; 30], face: None };
+    let short = Mouth { curve: vec![200; 3], face: None };
+    let said = said_over(&films, &program, &mut |id| Some(if id == TagId(7) { long.clone() } else { short.clone() }));
+    let over = |clip: &str| said.get(&(TagId(3), clip.to_owned())).cloned().unwrap_or_default();
+    let spoken = |tick, mouth: &Mouth| Spoken { tick, mouth: mouth.clone() };
+    assert_eq!(over("walks"), [spoken(1, &long), spoken(0, &short)]);
+    assert_eq!(over("stops"), [spoken(-3, &long)], "two shots of two ticks are over, and the short line with them");
+    assert!(over("opens").is_empty(), "the gate says nothing");
 }

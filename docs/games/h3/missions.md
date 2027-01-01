@@ -233,12 +233,18 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 | A scene's extra camera of type `texture` (`cisc + 0x54`) | the camera of the film's screens: Halo 3's own camera object, made in each shot that has it on, plays its frames as a clip from the scene's anchor, and the [texture camera](#screens) looks from it with the lens of its first tick |
 | Waits, `fade_in`, `object_set_function_variable`, `cinematic_start` and `cinematic_stop` | the same calls |
 
+### Mouths in a film
+
+A film's clips leave the mouth shut, and the words are in its lines. Each line names its speaker and the tick of the shot it starts at. `h3_mission::films::said` finds the clip the scripts give that actor in each shot, and when the line starts for it: a line goes on over the clips of the shots after its own. `h3_convert::films::actor` then lays the line's shapes over the clip ([animation.md](animation.md#faces)).
+
+Lord Hood's voice comes from a speaker in the room. A silent line of his own, `..._lipsync`, moves his mouth at the same tick.
+
 ### What a film leaves out
 
 | Part | State |
 |---|---|
 | Its own lights, clip planes, exposure and depth of field | left out, counted by name |
-| The lips | do not move: scenery has none |
+| A face's mood | left out: a mouth makes its neutral shapes, whatever the brows do |
 | The screens of `030la`, `040lb` and `120la`, and the wall hanging of `100lc` | show what they do with no camera: of the missions whose films ask for one only "Crow's Nest" has the camera object |
 | What an actor wears or holds by his look, and the player's own colours | left off. A weapon the film lists as an actor is there |
 | A zone set only a film at the end of the mission loads | not converted, so the film is played before whatever is loaded |
@@ -255,7 +261,7 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 | Gestures (`vs_action`, `cs_action`), stowing and drawing a weapon, walking, a secondary trigger, activities | stubs: Halo 2's command scripts have none of them |
 | An animation played from a point | played where the actor stands |
 | Films | see [what a film leaves out](#what-a-film-leaves-out) |
-| Lines | the actor's lips do not move with them, and he does not turn to whom he speaks |
+| Lines | he does not turn to whom he speaks |
 | An objective's text on the HUD | shown as a title, where Halo 2 shows its own |
 | Equipment, postures, training text, scoring | left out, counted by name |
 

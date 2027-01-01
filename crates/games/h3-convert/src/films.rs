@@ -18,6 +18,7 @@ use map::FourCC;
 use tags::repo::TagKey;
 
 use crate::animation::{self, Animation, Clip, Graph, GraphNode, Stream};
+use crate::faces::{self, Faces, Said};
 use crate::objects::{
     Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_variants, mode_out, object_root, render_model,
 };
@@ -137,7 +138,7 @@ pub fn screens(film: &Film, prefix: &str) -> Result<Option<Out>> {
 pub fn screen_camera<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str) -> Option<Result<Played>> {
     let find = |group| set.main.find_tag(SCREEN_CAMERA, h3_map::FourCc::new(group)?);
     let (object, graph) = (find("scen")?, find("jmad")?);
-    Some(actor(set, object, "", &[graph], prefix))
+    Some(actor(set, object, "", &[graph], &Said::new(), prefix))
 }
 
 /// One camera of each shot as a clip on the one bone `bone`, and the shots
@@ -247,13 +248,14 @@ pub struct Played {
 }
 
 /// Converts the object `id` as scenery in the look `variant`, with every
-/// graph of `graphs`. A graph that doesn't convert costs the scenes that
-/// play it, and is named.
+/// graph of `graphs`, and its face makes the words of `said`. A graph that
+/// doesn't convert costs the scenes that play it, and is named.
 pub fn actor<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
     variant: &str,
     graphs: &[H3Id],
+    said: &Said,
     prefix: &str,
 ) -> Result<Played> {
     let source = h3_key(&set.main, id, prefix)?;
@@ -266,9 +268,18 @@ pub fn actor<R: Read + Seek>(
     let (h1, extra) = model::to_halo1_skinned(&drawn, false)?;
     let mut tags = vec![mode_out(&drawn, mode_key.clone(), &h1, &extra, false)?];
 
+    let speaks = said.keys().any(|(graph, _)| graphs.contains(graph));
+    let face = match refs.animation.filter(|_| speaks).map(|own| faces::read(set, own)) {
+        Some(Ok(face)) => face,
+        Some(Err(why)) => {
+            losses.push((source.clone(), format!("its face can't be read, so only its jaw speaks: {why}")));
+            None
+        }
+        None => None,
+    };
     let mut played = Vec::with_capacity(graphs.len());
     for &graph in graphs {
-        let made = on_bones(set, graph, &drawn.nodes, prefix);
+        let made = on_bones(set, graph, &drawn.nodes, face.as_ref(), said, prefix);
         let (out, lost) = match made {
             Ok(made) => made,
             Err(why) => {
@@ -307,22 +318,30 @@ fn on_bones<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
     nodes: &[model::Node],
+    face: Option<&Faces>,
+    said: &Said,
     prefix: &str,
 ) -> Result<(Out, Vec<String>)> {
-    let graph = animation::read(set, id)?;
+    let mut graph = animation::read(set, id)?;
     let mut key = h3_key(&set.main, id, prefix)?;
     key.path.insert_str(prefix.len(), FOLDER);
     let mut losses = graph.losses.clone();
-    let moved = onto(&graph, nodes);
-    if let Some((graph, dropped)) = &moved {
+    if let Some((moved, dropped)) = onto(&graph, nodes) {
         // Another model can have the same graph on other bones.
         key.path.push_str(&format!("@{:08x}", bones(nodes)));
         losses.push(format!(
             "its bones are in another order than the model's: {} of them, and {dropped} channels have none",
             graph.nodes.len(),
         ));
+        graph = moved;
     }
-    let (root, raw) = animation::convert(moved.as_ref().map_or(&graph, |m| &m.0))?;
+    for clip in &mut graph.animations {
+        let Some(lines) = said.get(&(id, clip.name.clone())) else { continue };
+        if let Err(why) = faces::speak(face, &mut clip.clip, nodes, lines) {
+            losses.push(format!("nobody's mouth moves in `{}`: {why}", clip.name));
+        }
+    }
+    let (root, raw) = animation::convert(&graph)?;
     Ok((Out { key, root, raw, refs: Refs::new() }, losses))
 }
 

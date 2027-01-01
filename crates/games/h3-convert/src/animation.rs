@@ -740,6 +740,38 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
     Ok(g)
 }
 
+/// The clips of the graph `id` called `names`, and the names of its bones,
+/// with nothing of the graphs it stands on. `None` for a clip it hasn't.
+pub(crate) fn read_clips<R: Read + Seek, const N: usize>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    names: [&str; N],
+) -> Result<(Vec<String>, [Option<Clip>; N])> {
+    let path = set.main.tag_name(id).unwrap_or_default().to_owned();
+    let root = set.main.read_typed(id)?.root;
+    let bones = block(&root, "skeleton_nodes")?.iter().map(|n| sid(&set.main, n, "name")).collect::<Result<Vec<_>>>()?;
+    let groups = block(&root, "tag_resource_groups")?;
+    let (zone, play) = (set.main.zone()?, set.main.play()?);
+    let mut out = [const { None }; N];
+    for a in block(&root, "animations")? {
+        let name = sid(&set.main, a, "name")?;
+        let Some(at) = names.iter().position(|n| *n == name) else { continue };
+        let what = format!("{path}: {name}");
+        let group = usize::try_from(int(a, "resource_group_index")?).ok().and_then(|g| groups.get(g));
+        let group = group.ok_or_else(|| invalid(format!("{what} has no resource group")))?;
+        let k = usize::try_from(int(a, "resource_group_member_index")?)
+            .map_err(|_| invalid(format!("{what} has no resource member")))?;
+        let index = resource_of(&zone, id, int(group, "zone_asset_datum")? as u32, "animation group")?;
+        let res = set.read_resource(&zone, &play, index)?;
+        let (frames, nodes, blob) = member(&res, k, &what)?;
+        if nodes != bones.len() {
+            return Err(invalid(format!("{what} is for {nodes} bones of {}", bones.len())));
+        }
+        out[at] = Some(decode_member(&blob.header, &blob.data, nodes, frames, &what)?);
+    }
+    Ok((bones, out))
+}
+
 /// Compare only the referenced members. The rest of the page can contain
 /// unrelated assets, and packed member addresses are local to each map.
 pub(crate) fn indexed_group(path: &str, group: usize, rows: &[(String, ResourceData)]) -> Result<ResourceData> {

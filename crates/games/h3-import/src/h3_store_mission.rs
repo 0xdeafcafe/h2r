@@ -223,12 +223,17 @@ pub(super) fn films<R: Read + Seek>(
             out.losses.push((scenario.clone(), format!("the film {} is skipped: {why}", film.path)));
         }
     }
+    let (said, lost) = match h3_map::campaign::scripts::Program::read(&campaign.mission.scenario.root) {
+        Ok(program) => h3_mission::films::said(&mut set.main, &films, &program),
+        Err(why) => (Default::default(), vec![format!("nobody's mouth moves in the films: {why}")]),
+    };
+    out.losses.extend(lost.into_iter().map(|why| (scenario.clone(), why)));
     for ((object, look), roles) in h3_mission::films::wanted(&films.all) {
         let mut graphs: Vec<_> = roles.iter().filter_map(|r| r.1).collect();
         graphs.sort_unstable();
         graphs.dedup();
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            h3_convert::films::actor(set, object, &look, &graphs, prefix)
+            h3_convert::films::actor(set, object, &look, &graphs, &said, prefix)
         }));
         let played = match done {
             Ok(Ok(played)) => played,

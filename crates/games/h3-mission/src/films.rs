@@ -12,10 +12,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1_store::Refs;
+use h3_convert::faces::{Said, Spoken};
 use h3_convert::films::{camera_key, clip_name, lens};
 use h3_convert::scenario::{Placement, SCENERY_PLACEMENT, object_placement, object_type};
 use h3_map::campaign::films::{self, Film};
 use h3_map::campaign::scripts::{Expr, Kind, Program};
+use h3_map::mouth::{HZ, Mouth};
+use h3_map::sound::Gestalt;
 use h3_map::{H3Map, TagId};
 use hs::casts::types;
 use map::build::Block;
@@ -390,6 +393,67 @@ impl Stage {
             }
         }
     }
+}
+
+/// What the films' actors say over the clips their scripts play, and what of
+/// it can't be read.
+pub fn said<R: Read + Seek>(map: &mut H3Map<R>, films: &Films, program: &Program) -> (Said, Vec<String>) {
+    let mut shots = films.all.iter().flatten().flat_map(|f| &f.scenes).flat_map(|s| &s.shots);
+    if shots.all(|s| s.speech.is_empty()) {
+        return (Said::new(), Vec::new());
+    }
+    let sounds = match Gestalt::read(map) {
+        Ok(sounds) => sounds,
+        Err(why) => return (Said::new(), vec![format!("nobody's mouth moves in the films: {why}")]),
+    };
+    let mut lost = Vec::new();
+    let mut read: BTreeMap<u32, Option<Mouth>> = BTreeMap::new();
+    let said = said_over(films, program, &mut |id| {
+        let of = read.entry(id.0).or_insert_with(|| {
+            sounds.mouth(map, id).unwrap_or_else(|why| {
+                let line = map.tag_name(id).unwrap_or_default();
+                lost.push(format!("no mouth moves for the line {line}: {why}"));
+                None
+            })
+        });
+        of.clone()
+    });
+    (said, lost)
+}
+
+/// [`said`], with the mouth of each sound from `mouth`. A line goes on
+/// through the shots after its own, and each clip has its words by when its
+/// shot starts.
+pub(crate) fn said_over(films: &Films, program: &Program, mouth: &mut dyn FnMut(TagId) -> Option<Mouth>) -> Said {
+    let mut out = Said::new();
+    for script in &program.scripts {
+        let Some(set) = script.root.walk().find(|e| is_call(e, SHOT)) else { continue };
+        let Some(shot) = set.args.get(1).and_then(number) else { continue };
+        for e in script.root.walk().filter(|e| is_call(e, ANIMATE)) {
+            let [film, scene, actor, _, clip, ..] = e.args.as_slice() else { continue };
+            let (Some(film), Some(scene), Some(actor)) = (number(film), number(scene), number(actor)) else { continue };
+            let of = films.all.get(film).and_then(Option::as_ref).and_then(|f| f.scenes.get(scene));
+            let Some((of, actor)) = of.and_then(|s| Some((s, s.actors.get(actor)?))) else { continue };
+            let (Some(graph), Some(clip)) = (actor.graph, clip.name.as_ref()) else { continue };
+            let starts = |shot: usize| of.shots.iter().take(shot).map(|s| s.cameras.len()).sum::<usize>() as i32;
+            for (i, line) in of.shots.iter().enumerate().flat_map(|(i, s)| s.speech.iter().map(move |line| (i, line))) {
+                if !line.speaker.eq_ignore_ascii_case(&actor.name) {
+                    continue;
+                }
+                let Some(mouth) = line.sound.and_then(&mut *mouth) else { continue };
+                let tick = starts(i) + line.frame as i32 - starts(shot);
+                if tick as f32 + mouth.ends() * HZ <= 0.0 {
+                    continue;
+                }
+                let lines = out.entry((graph, clip.clone())).or_default();
+                let line = Spoken { tick, mouth };
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Whether Halo 2 has the calls a film is made of.

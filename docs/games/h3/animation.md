@@ -1,7 +1,7 @@
 # Halo 3 skinned models and animation graphs as Halo 2 tags
 
 Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert: the players' and their first-person graphs, each vehicle's, each weapon's, equipment's and projectile's world model graph (`arsenal`, [weapons.md](weapons.md)) and each placed object's (`objects::convert_object`, [objects.md](objects.md)), each through `characters::graph_out`. The Spartan and the multiplayer Elite are stored whole: each one's `bipd` (over Halo 2's player biped of its kind, with Halo 3's numbers in its fields), `hlmt` (with Halo 3's damage information), `coll`, a ragdoll `phmo`, its models, its graph and its first-person weapon graphs; the `halo3` sandbox's player rows name both. Not yet played in a game; disc tier written, not yet run.
-Code: `crates/games/h3-convert/src/animation.rs` (`read`, `decode_member`, `decode_stream`, `encode`, `convert`), `h3-convert/src/characters.rs` (`convert_spartan`, `convert_ai_with`, `spartan_biped`, `biped_physics`, `collision_globals`, `first_person_hands`, `first_person_body`, `first_person_graph`), `h3-convert/src/geometry.rs` (`DECL_SKINNED`, `Skin`), `h3-convert/src/model.rs` (`to_halo1_skinned`), `crates/games/h1-assets/src/models/mode.rs` (`convert_model_skinned`, `four_influences`), `crates/games/h3-import/src/h3_store_level.rs` (`character_step`, `ai_characters`). Tests: `h3-convert/src/animation_tests.rs`, `h3-convert/src/characters_tests.rs`, `h1-assets/src/models/skin_tests.rs` (`four_influences_sum_to_255`).
+Code: `crates/games/h3-convert/src/animation.rs` (`read`, `decode_member`, `decode_stream`, `encode`, `convert`), `h3-convert/src/faces.rs`, `h3-convert/src/characters.rs` (`convert_spartan`, `convert_ai_with`, `spartan_biped`, `biped_physics`, `collision_globals`, `first_person_hands`, `first_person_body`, `first_person_graph`), `h3-convert/src/geometry.rs` (`DECL_SKINNED`, `Skin`), `h3-convert/src/model.rs` (`to_halo1_skinned`), `crates/games/h1-assets/src/models/mode.rs` (`convert_model_skinned`, `four_influences`), `crates/games/h3-import/src/h3_store_level.rs` (`character_step`, `ai_characters`). Tests: `h3-convert/src/animation_tests.rs`, `h3-convert/src/faces_tests.rs`, `h3-convert/src/characters_tests.rs`, `h1-assets/src/models/skin_tests.rs` (`four_influences_sum_to_255`).
 Switch: none.
 
 A Halo 3 skinned vertex names up to four nodes; Halo 2 sections take four too, so the weights carry over. A Halo 3 animation keeps its data in a resource group member, in Halo 2's codecs but big-endian; each stream is decoded to values per frame and written again in Halo 2's layout with the same channels. The rule that must hold: a converted animation samples, through Halo 2's sampler (`tags::anim_sample`), to the values the Halo 3 member decodes to.
@@ -199,6 +199,30 @@ follow each converted model's references through the store representation.
 The opening of Sierra 117 references the male and female Marine units, the AI Arbiter and the Elite parent character. Each uses the same world model, graph, collision, physics and damage conversion as the player (`characters::convert_character`). The actor path skips the player HUD, hands, body and first-person graphs.
 
 The importer resolves the Halo 2 biped template by key in the exported tag store. The AI Arbiter uses the Halo 2 Arbiter behaviour template and keeps its own `dervish_ai` biped and model keys. An actor conversion failure names the missing chain in the level report. Exporting those tags does not place the squads.
+
+## Faces
+
+Whoever can talk stands on a graph called `lipsync`, found through the inheritance list. `h3_convert::faces` reads its three clips, which no mode names.
+
+| Clip | What it is |
+|---|---|
+| `facial_animation_base` | the resting face: frame 0 |
+| `facial_animation_cinematic_base` | the resting mouth, for films, whose clips move the eyes and brows themselves |
+| `facial_animation_overlay` | 200 changes to the resting face: 0 is none, 1 and 2 are looks, 3 is a blink, 4 to 19 are the 16 phonemes, and the rest are the same for other moods |
+
+| Body | Who | Bones under the head | Bones of the resting face |
+|---|---|---|---|
+| `lord_hood` | Lord Hood | 52 | 49, 24 of them lips, mouth or jaw |
+| `miranda` | Miranda | 80, her hair among them | 47, 23 of them lips, mouth or jaw |
+| `marine` | Johnson and every marine, by look | 21 | 18 |
+| `dervish`, on `elite`'s graph | the Arbiter | 16 | 4: the mandibles |
+| `masterchief`, `grunt`, `jackal` | | | no `lipsync` graph |
+
+Which frame is which phoneme is worked out from the jaw, not read ([evidence](notes/2027-01-01-mouths-evidence.md)).
+
+In play, `characters::add_face` gives the graph two clips by the names Halo 2 looks them up by (`0x10dbc0`). `mouth_closed` is the resting face, and `phonemes` has a phoneme a frame, then none, then a blink, which Halo 2 plays from frame 17. The line's facial sequence drives them ([sound.md](sound.md#mouths)). The moods are left out.
+
+In a film an actor is scenery, which has no mouth step, so `faces::speak` writes the words into the clip. While a line lasts the mouth comes to its rest and makes the phonemes from there, by the line's own fades. A face without poses, or a line with a curve alone, opens the bones called `jaw` by the curve, 8 degrees at most. Every other bone keeps what the film does.
 
 ## Rules and limits
 

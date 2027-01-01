@@ -25,7 +25,7 @@ use crate::objects::{
     render_model,
 };
 use crate::structure::key;
-use crate::{Result, animation, invalid, model};
+use crate::{Result, animation, faces, invalid, model};
 
 pub(crate) mod actor_colours;
 pub use actor_colours::ActorColours;
@@ -92,10 +92,11 @@ fn graph_for_model<R: Read + Seek>(
     ai_model: Option<&model::RenderModel>,
 ) -> Result<(Out, Vec<String>, Vec<String>, Vec<String>)> {
     let k = h3_key(&set.main, id, prefix)?;
-    let g = animation::read(set, id)?;
+    let mut g = animation::read(set, id)?;
     if let Some(m) = ai_model {
         check_ai_graph(m, &g)?;
     }
+    add_face(set, id, &mut g);
     let mut refs = Refs::new();
     let mut ids = Vec::new();
     let mut why: BTreeMap<String, usize> = BTreeMap::new();
@@ -122,6 +123,22 @@ fn graph_for_model<R: Read + Seek>(
     let modes = g.modes.iter().map(|m| m.label.clone()).collect();
     let overlay_functions = g.overlay_functions();
     Ok((Out { key: k, root, raw, refs }, losses, modes, overlay_functions))
+}
+
+/// Gives the graph of somebody who can talk the clips Halo 2 moves his face
+/// by. They are in a graph his stands on, and no mode names them.
+fn add_face<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, g: &mut animation::Graph) {
+    if !g.nodes.iter().any(|n| n.name == "head") {
+        return;
+    }
+    match faces::read(set, id) {
+        Ok(Some(face)) => {
+            let sum = g.animations.iter().map(|a| a.node_list_checksum).find(|sum| *sum != 0);
+            g.animations.extend(face.clips(&g.nodes, sum.unwrap_or(0)));
+        }
+        Ok(None) => {}
+        Err(why) => g.losses.push(format!("his face does not move as he speaks: {why}")),
+    }
 }
 
 /// The loss line for the sound events of `g` whose sound reference has no
