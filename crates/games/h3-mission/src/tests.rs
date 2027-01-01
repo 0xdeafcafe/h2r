@@ -342,6 +342,17 @@ fn folders_points_and_scripts_asked_about_get_what_they_need() {
 }
 
 #[test]
+fn an_effect_at_a_point_a_script_chooses_goes_to_one_it_can_choose() {
+    let boom = || void("effect_new_at_ai_point", vec![named("effect", r"invented\boom"), global(0, "g_where", "point_reference")]);
+    let pick = void("set", vec![global(0, "g_where", "point_reference"), named("point_reference", "ps_ledge/p0")]);
+    let globals = || vec![value("g_where", named("point_reference", "ps_none/p0"))];
+    let out = texts(vec![script("dormant", "main", begin(vec![pick, boom()]))], globals());
+    assert!(out["main"].contains("(effect_new \"invented\\\\boom\" \"@0/0\")"), "{}", out["main"]);
+    let out = texts(vec![script("dormant", "main", begin(vec![boom()]))], globals());
+    assert!(!out["main"].contains("effect_new"), "it starts where the level has no point");
+}
+
+#[test]
 fn an_actor_is_asked_for_his_body_and_no_one_does_nothing() {
     let near = call("volume_test_object", "boolean", vec![named("trigger_volume", "tv_gate"), named("ai", "sq_lone")]);
     let role = call("vs_role", "ai", vec![short(1)]);

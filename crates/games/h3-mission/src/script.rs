@@ -119,6 +119,8 @@ pub struct Translator<'a> {
     has_orders: bool,
     /// Each global that nothing sets, by its number.
     constants: Vec<Option<f32>>,
+    /// What each global is ever set to, or else what it starts as.
+    held: Vec<Vec<&'a Expr>>,
     /// Inside a script of a film that is not played.
     pub in_film: bool,
     /// The films are played.
@@ -147,6 +149,7 @@ impl<'a> Translator<'a> {
             deciding: false,
             has_orders: NEEDS.iter().all(|&(name, n)| halo2.taking(name, n).is_some()),
             constants: constants(program),
+            held: held(program),
             in_film: false,
             films: films::can_play(halo2),
             scene: None,
@@ -464,7 +467,25 @@ impl<'a> Translator<'a> {
 
     /// The script points an expression can answer with.
     pub fn points(&self, e: &'a Expr, frame: Option<&Frame<'a, '_>>) -> Vec<(usize, usize)> {
+        self.points_past(e, frame, &mut BTreeSet::new())
+    }
+
+    /// [`Self::points`]. A global holds any it is ever set to; `seen` are
+    /// the globals gone through on the way.
+    fn points_past(
+        &self,
+        e: &'a Expr,
+        frame: Option<&Frame<'a, '_>>,
+        seen: &mut BTreeSet<usize>,
+    ) -> Vec<(usize, usize)> {
         let (e, frame) = self.source(e, frame);
+        if let Kind::Global(i) = e.kind {
+            if !seen.insert(i) {
+                return Vec::new();
+            }
+            let all: BTreeSet<_> = self.held[i].iter().flat_map(|&e| self.points_past(e, None, seen)).collect();
+            return all.into_iter().collect();
+        }
         if let Some(name) = self.token(e, None) {
             return self.names.points.named(name);
         }
@@ -476,7 +497,7 @@ impl<'a> Translator<'a> {
             Some("ai_nearest_point") => e.args.get(1),
             _ => None,
         };
-        set.map(|set| self.points(set, frame)).unwrap_or_default()
+        set.map(|set| self.points_past(set, frame, seen)).unwrap_or_default()
     }
 
     /// The editor folder a literal names.
@@ -1020,6 +1041,26 @@ fn constants(program: &Program) -> Vec<Option<f32>> {
         _ => None,
     };
     program.globals.iter().enumerate().map(|(i, g)| number(&g.root).filter(|_| !set.contains(&i))).collect()
+}
+
+/// What each global is ever set to, or what it starts as when nothing sets it.
+fn held(program: &Program) -> Vec<Vec<&Expr>> {
+    let mut held = vec![Vec::new(); program.globals.len()];
+    for e in program.scripts.iter().flat_map(|s| s.root.walk()) {
+        if e.kind == Kind::Builtin
+            && e.name.as_deref() == Some("set")
+            && let [Expr { kind: Kind::Global(i), .. }, value] = e.args.as_slice()
+            && let Some(held) = held.get_mut(*i)
+        {
+            held.push(value);
+        }
+    }
+    for (held, g) in held.iter_mut().zip(&program.globals) {
+        if held.is_empty() {
+            held.push(&g.root);
+        }
+    }
+    held
 }
 
 /// A mission's first script runs before the player is in the level, and
