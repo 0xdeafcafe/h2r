@@ -29,7 +29,7 @@
 //! misread.
 //!
 //! Nothing is dropped quietly: a graph that does not convert, a physics
-//! model's motors and, for a machine, its dynamic rigid bodies (a crate carries its bodies' motion and mass, [`crate_physics_moving`], and a scenery with a dynamic body is converted as a crate; phantoms, a lift's or man cannon's push, convert, [`crate::phantoms`]), a collision model whose
+//! model's motors and, for a machine, its dynamic rigid bodies (a crate carries its bodies' motion and mass, [`crate_physics_moving`], and a scenery stands whatever its bodies say; phantoms, a lift's or man cannon's push, convert, [`crate::phantoms`]), a collision model whose
 //! materials have no Halo 2 global material, and the render model's losses
 //! are each in [`Object::losses`].
 
@@ -1376,10 +1376,10 @@ fn convert_object_for<R: Read + Seek>(
     // How its physics model's bodies move: a crate carries the motion and
     // mass of its Halo 3 dynamic bodies ([`crate_physics_moving`]); keyframed
     // and fixed bodies are a static object, which loses nothing. A scenery
-    // with a dynamic body moves in Halo 3 (a sandbag wall, an icicle, a
-    // dropped pallet), and a Halo 2 scenery does not, so it is converted as a
-    // crate ([`halo2_group`]) when it has a shape to collide with. One with
-    // phantoms (a man cannon, a lift) uses a fixed crate if the volumes
+    // stands where it is placed whatever its bodies say: Halo 3 gives the same
+    // body to a sandbag wall, a monitor on a wall, a frigate, a sky blocker
+    // and the floor of Halo's last run. Only an effect's debris moves. One
+    // with phantoms (a man cannon, a lift) uses a fixed crate if the volumes
     // convert. A machine is moved by its device and
     // its animation, as in Halo 2.
     // Read the rigid bodies, solid shapes and push volumes from one tag.
@@ -1405,8 +1405,8 @@ fn convert_object_for<R: Read + Seek>(
         None => (None, None),
     };
     let dynamic = bodies.as_ref().is_some_and(|(_, b)| b.motion.is_some());
-    let pushes = bodies.as_ref().is_some_and(|(_, b)| b.phantoms > 0);
-    let group = if &source.group.0 == b"scen" && shaped && dynamic && !pushes {
+    let stands = &source.group.0 == b"scen" && !debris;
+    let group = if &source.group.0 == b"scen" && debris && shaped && dynamic {
         b"bloc"
     } else {
         halo2_group(&source.group.0, shaped).expect("checked above")
@@ -1485,7 +1485,7 @@ fn convert_object_for<R: Read + Seek>(
     // collision's path. A collision with no solid cell (a tree) has none to
     // build: the crate is placed as scenery that keeps its collision.
     let no_phantoms = Phantoms::default();
-    let moving = bodies.as_ref().and_then(|(_, b)| b.motion.map(|m| (m, b.mass)));
+    let moving = bodies.as_ref().filter(|_| !stands).and_then(|(_, b)| b.motion.map(|m| (m, b.mass)));
     let physics = match (group == b"bloc", coll.as_ref()) {
         (true, Some((coll_key, col, _))) => {
             match crate_physics_with_shapes(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms), moving, shapes.as_ref()) {

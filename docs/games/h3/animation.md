@@ -24,7 +24,7 @@ flowchart LR
 
 ### Skinned vertices
 
-Declaration 3 (`geometry::DECL_SKINNED`), stride 32: bytes 0 to 23 are a rigid vertex's (position and uv over the compression bounds, three `DHEN3N`), 24 to 27 four `u8` node indices, 28 to 31 four `u8` weights, largest first. The node indices are the model's own nodes: no Guardian model has per-mesh node maps. Weights sum to 255 with rounding (254 to 257), so `Skin::from_bytes` divides by their sum, not by 255.
+Declaration 3 (`geometry::DECL_SKINNED`), stride 32: bytes 0 to 23 are a rigid vertex's (position and uv over the compression bounds, three `DHEN3N`), 24 to 27 four `u8` node indices, 28 to 31 four `u8` weights, largest first. The node indices are the model's own nodes, unless the mesh has a per-mesh node map: then they number that map's entries, and `model::name_nodes` turns them into the model's (Miranda's face has one, no Guardian model does). Weights sum to 255 with rounding (254 to 257), so `Skin::from_bytes` divides by their sum, not by 255.
 
 | Model | Nodes | Skinned vertices | Influences |
 |---|---|---|---|

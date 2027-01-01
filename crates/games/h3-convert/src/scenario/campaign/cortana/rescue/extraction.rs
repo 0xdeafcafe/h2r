@@ -10,8 +10,8 @@ use overload::{device, object, position};
 
 pub(super) fn bind(root: &Block) -> Result<()> {
     let names = table(root, OBJECT_NAMES, OBJECT_NAME_STRIDE as usize)?;
-    // Both are scenery with physics in the source: the conversion writes
-    // them as crates, and the generic object operations take either.
+    // Both are scenery in the source, which the conversion writes as crates
+    // only for push volumes. The generic object operations take either.
     for (name, index) in [SCREEN, BARRIER] {
         require_scenery_or_crate(root, index, name)?;
     }

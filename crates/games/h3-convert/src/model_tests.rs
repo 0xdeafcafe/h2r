@@ -99,6 +99,17 @@ fn a_permutation_past_one_section_continues_in_an_extra_region() {
     assert_eq!(h1.regions[0].permutations[1].lods, [-1; 5], "a permutation with no mesh draws nothing");
 }
 
+#[test]
+fn a_meshs_own_bone_numbers_become_the_models() {
+    let mut m = mesh(1, false).mesh;
+    for v in &mut m.vertices {
+        v.skin = Some(geometry::Skin { nodes: [0, 2, 9, 0], weights: [0.5, 0.5, 0.0, 0.0] });
+    }
+    name_nodes(&mut m, &[40, 41, 133]).unwrap();
+    assert!(m.vertices.iter().all(|v| v.skin.unwrap().nodes == [40, 133, 9, 0]), "one of no weight is left");
+    assert!(name_nodes(&mut m, &[40]).is_err());
+}
+
 /// A face of 90 bones, its triangles in no order of them.
 #[test]
 fn a_section_follows_no_more_bones_than_a_draw_has_room_for() {

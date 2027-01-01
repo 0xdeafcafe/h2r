@@ -36,8 +36,9 @@ pub const DECL_RIGID: u16 = 2;
 /// Declaration of a compressed skinned vertex: a rigid vertex's 24 bytes,
 /// then four `u8` node indices and four `u8` weights (unsigned normalised,
 /// largest first, summing to 255 give or take rounding); 32 bytes. A node
-/// index names the model's node: no Halo 3 model of Guardian has node maps
-/// (docs/games/h3/animation.md, "Skinned vertices").
+/// index names the model's node, or an entry of the mesh's own node map
+/// where the model has those (`model::name_nodes`; docs/games/h3/animation.md,
+/// "Skinned vertices").
 pub const DECL_SKINNED: u16 = 3;
 /// Declaration of a lightmap texture coordinate stream: `u16` ×2,
 /// normalised to `[0, 1]`; 4 bytes.

@@ -61,7 +61,7 @@ fn bind_chunk(root: &Block, index: usize) -> Result<(usize, String)> {
     let (Some((id, row)), None) = (hits.next(), hits.next()) else {
         return Err(invalid(format!("missing or ambiguous crash debris {name}")));
     };
-    // The source folder holds scenery. A chunk with a dynamic body
+    // The source folder holds scenery. A chunk with push volumes
     // converts to a crate. object_create addresses either by name.
     let kind = if word(row, 0x20) == u16::from(object_type::CRATE) {
         BlockKind::Crates

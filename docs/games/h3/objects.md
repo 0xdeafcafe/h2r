@@ -111,9 +111,11 @@ The Marine pilotâ€™s two child objects are omitted and reported. The AI Arbiterâ
 
 ### Crates
 
-A Halo 3 `scen` with a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) becomes a Halo 2 crate when it has solid cells. The Halo 1 crate writer builds the Halo 2 physics model from the converted `coll` or the original rigid body's solid shapes. Static scenery with push volumes also becomes a crate so the engine updates those volumes. Other static scenery keeps its group.
+A Halo 3 `scen` stays scenery and stands where it is placed, whatever its rigid body's motion type says. The same box motion sits on sandbag walls, monitors hung on walls, frigates, sky blockers and the floor plates of Halo's last run. Scenery also keeps its scripted animations that way. Scenery with push volumes becomes a fixed crate so the engine updates those volumes, and an effect's debris becomes a moving one.
 
-It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type` is sphere, stabilized sphere, box or stabilized box (0 to 3, the order of Halo 2's body motion at `+0x1a`) gives the one body that motion and the dynamic bodies' summed mass (`objects::crate_physics_moving`, `physics_shapes::bodies_of`); one with only keyframed or fixed bodies, or none, gives the fixed body of mass 1000, and loses nothing. Its phantoms are carried ([Man cannons and lifts](#man-cannons-and-lifts)).
+The Halo 1 crate writer builds a crate's Halo 2 physics model from the converted `coll` or the original rigid body's solid shapes.
+
+A Halo 3 `bloc` moves as its bodies do: a `phmo` with a rigid body whose `motion_type` is sphere, stabilized sphere, box or stabilized box (0 to 3, the order of Halo 2's body motion at `+0x1a`) gives the one body that motion and the dynamic bodies' summed mass (`objects::crate_physics_moving`, `physics_shapes::bodies_of`); one with only keyframed or fixed bodies, or none, gives the fixed body of mass 1000, and loses nothing. Its phantoms are carried ([Man cannons and lifts](#man-cannons-and-lifts)).
 
 | Step | Code |
 |---|---|

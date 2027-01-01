@@ -357,6 +357,10 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
         ));
     }
 
+    let node_maps = block(r, "per_mesh_node_map")?
+        .iter()
+        .map(|m| block(m, "node_map")?.iter().map(|n| int(n, "node_index").map(|n| n as u8)).collect())
+        .collect::<Result<Vec<Vec<u8>>>>()?;
     let defs: Vec<MeshDef> = block(r, "meshes")?
         .iter()
         .map(MeshDef::from_tag)
@@ -386,6 +390,9 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
         }
         let k = if compression.len() == 1 { &compression[0] } else { &compression[i] };
         let mut mesh = geometry::decode_mesh(&buffers, d, Some(k), None)?;
+        if let Some(map) = node_maps.get(i).filter(|m| !m.is_empty()) {
+            name_nodes(&mut mesh, map).map_err(|e| invalid(format!("{path}: mesh {i}: {e}")))?;
+        }
         for l in std::mem::take(&mut mesh.left_out) {
             let l = format!("mesh {i}: {l}");
             if !out.losses.contains(&l) {
@@ -598,6 +605,20 @@ fn by_bones<'a>(m: &ModelMesh, triangles: &'a [[u32; 3]]) -> Vec<(&'a [u32; 3], 
         sets[into].1.push((t, follows));
     }
     sets.into_iter().flat_map(|(_, triangles)| triangles).collect()
+}
+
+/// Puts the model's nodes in place of a mesh's own numbers for them: a mesh
+/// of a model with many bones counts only those it follows, by `map`.
+fn name_nodes(mesh: &mut geometry::Mesh, map: &[u8]) -> Result<()> {
+    for skin in mesh.vertices.iter_mut().filter_map(|v| v.skin.as_mut()) {
+        for (node, weight) in skin.nodes.iter_mut().zip(skin.weights) {
+            if weight > 0.0 {
+                let of = map.get(usize::from(*node));
+                *node = *of.ok_or_else(|| invalid(format!("node {node} of a map of {}", map.len())))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The sections of the meshes `meshes`: each a list of Halo 1 parts, one

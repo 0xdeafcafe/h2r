@@ -234,8 +234,8 @@ fn entry_requires_all_alternative_commit_volumes_into_slot_one() {
     assert!(!commits_installed(&rows, 1..=3));
 }
 
-// Cortana's big_screen (name 127) and the flood blockages are scenery with
-// physics in the source, written as crates (docs/games/h3/campaign.md,
+// Cortana's big_screen (name 127) and the flood blockages are scenery in the
+// source, which push volumes can turn into crates (docs/games/h3/campaign.md,
 // "Cortana campaign opening"). The bindings take the crate and stay strict.
 #[cfg(test)]
 #[test]
