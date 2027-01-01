@@ -2616,7 +2616,7 @@ fn encounter_characters<R: Read + Seek>(
     encounter: Encounter,
 ) -> Result<(), String> {
     let units = out.written.keys()
-        .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
+        .filter(|k| [*b"bipd", *b"crea", *b"vehi"].map(FourCC).contains(&k.group))
         .cloned().collect();
     let export = match encounter {
         Encounter::Palette => h3_convert::characters::ai::palette,

@@ -90,7 +90,8 @@ pub const STRUCTURE: u32 = 266;
 /// A chapter title says where it is shown.
 /// A script may place more of a squad than it is by itself.
 /// A squad takes the first task it can of the most pressing, not the least.
-pub const LEVEL: u32 = 292;
+/// An actor knows how each vehicle is driven.
+pub const LEVEL: u32 = 293;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

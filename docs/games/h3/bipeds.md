@@ -54,7 +54,7 @@ The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_el
 | `marine_female` | `marine\marine_female\marine_female` | `marine` |
 | `dervish` | `dervish\dervish_ai` | `elite` |
 | `elite`, `elite_major` | `elite\elite` | `ai\generic` for Elite, `elite` for Major |
-| `ai\generic` | none | none |
+| `ai\generic`: also how each vehicle is driven (`+0x198`, 0xd0 a row, Halo 2's numbers by name), the style of a Halo 2 vehicle kept: the Chopper's is the Ghost's, the Mongoose's and Prowler's the Warthog's, the Hornet's the Banshee's | none | none |
 
 The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent. The surprise distance moves from `+0x28` to `+0x30`, while matching template rows keep the three Halo 2 perception times because Halo 3 only supplies one.
 

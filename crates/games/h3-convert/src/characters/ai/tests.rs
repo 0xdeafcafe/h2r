@@ -476,3 +476,32 @@ fn disc_hangar_characters() {
     }
     assert!(!output.tags.iter().any(|t| t.key == key(prefix, CHAR, PHANTOM_PILOT)));
 }
+
+#[test]
+fn every_number_a_vehicle_is_driven_by_has_its_place_in_halo_3s_row() {
+    let mut bytes = vec![0; 0x300];
+    bytes[0x198..0x19c].copy_from_slice(&1_u32.to_be_bytes());
+    bytes[0x19c..0x1a0].copy_from_slice(&0x200_u32.to_be_bytes());
+    // The Warthog's: the radius first, the steepest turn and its top speed.
+    for (at, v) in [(0x24, 1_f32), (0x40, 60.), (0x68, 1.), (0x80, 6.), (0x88, 0.349)] {
+        bytes[0x200 + at..0x204 + at].copy_from_slice(&v.to_be_bytes());
+    }
+    bytes[0x2c8..0x2ca].copy_from_slice(&3_u16.to_be_bytes());
+    let def = h3_map::def::group(FourCc::new("char").unwrap()).unwrap();
+    let src = read_root(&mut Memory(bytes), TagId::new(0, 1), 0, def).unwrap().root;
+    let row = &block(&src, "vehicles").unwrap()[0];
+    for f in &Defs::builtin().group(CHAR).unwrap().child("vehicles").unwrap().fields {
+        let passed = matches!(f.kind, defs::Kind::Unknown { .. } | defs::Kind::Pad { .. });
+        assert!(passed || row.get(&f.name).is_some(), "{} has no source", f.name);
+    }
+    let float = |name: &str| match row.get(name) {
+        Some(Value::Float(x)) => *x,
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(float("ai_pathfinding_radius"), 1.);
+    assert_eq!(float("ai_maximum_steering_angle"), 60.);
+    assert_eq!(float("ai_throttle_maximum"), 1.);
+    assert_eq!(float("theoretical_maximum_speed"), 6.);
+    assert_eq!(float("ai_allowable_aim_deviation_angle"), 0.349);
+    assert!(matches!(row.get("obstacle_ignore_size"), Some(Value::Int(3))));
+}

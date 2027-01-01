@@ -20,6 +20,7 @@ mod tests;
 const CHAR: FourCC = FourCC(*b"char");
 const BIPD: FourCC = FourCC(*b"bipd");
 const CREA: FourCC = FourCC(*b"crea");
+const VEHI: FourCC = FourCC(*b"vehi");
 const GENERIC: &str = r"ai\generic";
 const MARINE: &str = r"objects\characters\marine\ai\marine";
 const MARINE_PILOT: &str = r"objects\characters\marine\ai\marine_pilot";
@@ -304,6 +305,70 @@ fn properties(
     Ok(rows)
 }
 
+/// The Halo 2 vehicle driven most like one it has no row for.
+fn driven_like(vehicle: &str) -> &str {
+    match vehicle {
+        "brute_chopper" => "ghost",
+        "mongoose" | "mauler" => "warthog",
+        "hornet" => "banshee",
+        own => own,
+    }
+}
+
+/// How each vehicle is driven: the source's rows, by name, each over the
+/// template's row for the vehicle most like it, whose style it keeps. An
+/// actor drives no vehicle that has no row, so a vehicle the map has not
+/// brought is left out.
+fn driving<R: Read + Seek>(
+    map: &H3Map<R>,
+    prefix: &str,
+    src: &Struct,
+    def: &StructDef,
+    template: Option<&Val>,
+    units: &BTreeSet<TagKey>,
+    lost: &mut Vec<String>,
+) -> Result<Vec<Record>> {
+    let leaf = |path: &str| path.rsplit('\\').next().unwrap_or(path).to_owned();
+    let known: Vec<_> = match template {
+        Some(Val::Block(rows)) => rows.iter().filter_map(|row| match row.at("unit") {
+            Some(Val::Ref { target: Target::Key(k), .. }) => Some((leaf(&k.path), row)),
+            _ => None,
+        }).collect(),
+        _ => Vec::new(),
+    };
+    let mut out = Vec::new();
+    for source in block(src, "vehicles")? {
+        // A row for a vehicle that is not on this map names nothing.
+        let Ok(Some((_, path))) = reference(map, source, "unit", "vehi") else { continue };
+        let unit = key(prefix, VEHI, path);
+        if !units.contains(&unit) {
+            lost.push(format!("nobody drives {path}: it is not converted"));
+            continue;
+        }
+        let name = leaf(&unit.path);
+        let like = known.iter().find(|(own, _)| *own == driven_like(&name));
+        let mut row = like.map_or_else(|| defs::default_record(def), |(_, row)| (*row).clone());
+        for f in &def.fields {
+            let field = f.name.as_str();
+            if matches!(f.kind, defs::Kind::Unknown { .. } | defs::Kind::Pad { .. }) || matches!(field, "unit" | "style") {
+                continue;
+            }
+            let value = match source.get(field) {
+                // The rest of the flags are Halo 3's own.
+                Some(Value::Int(n)) if field == "vehicle_flags" => Val::Int(*n & 1),
+                Some(Value::Int(n)) if (0..=6).contains(n) => Val::Int(*n),
+                Some(Value::Float(x)) if x.is_finite() => Val::Float(*x),
+                Some(Value::Floats(xs)) if xs.iter().all(|x| x.is_finite()) => Val::floats(xs),
+                _ => return Err(invalid(format!("missing or invalid vehicles.{field}"))),
+            };
+            set(&mut row, field, value)?;
+        }
+        link(&mut row, "unit", Some(unit))?;
+        out.push(row);
+    }
+    Ok(out)
+}
+
 fn template(k: &TagKey, tag: &LooseTag, def: &StructDef) -> Result<Record> {
     if &tag.key != k
         || !matches!(&tag.body, Body::Tree(t) if t.format == TagFormat::Halo2 && t.region == Region::Metadata)
@@ -386,6 +451,8 @@ fn convert<R: Read + Seek>(
         let rows = properties(path, src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
         set(&mut root, field, Val::Block(rows))?;
     }
+    let vehicles = driving(map, prefix, src, def.child("vehicles").expect("H2 vehicles"), root.at("vehicles"), units, lost)?;
+    set(&mut root, "vehicles", Val::Block(vehicles))?;
     for vitality in block(src, "vitality")? {
         if let Some((_, path)) = reference(map, vitality, "resurrect_weapon", "weap")? {
             lost.push(format!("H3 auto-resurrection weapon {path} has no H2 vitality field"));
