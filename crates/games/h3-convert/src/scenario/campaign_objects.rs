@@ -351,7 +351,7 @@ pub(super) fn write<R: Read + Seek>(
                     i = names.len() as i64;
                     names.push(entry);
                 } else {
-                    misses.add(level.key.clone(), "no name is free for an object in a folder a script makes".into(), true);
+                    misses.add(level.key.clone(), "no name is free for an object in a folder a script makes", true);
                 }
             }
             if i != -1 {
