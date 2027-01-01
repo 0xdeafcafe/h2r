@@ -482,3 +482,15 @@ fn disc_guardian_physics_only_objects_build_collision_inside_their_bounds() {
     }
     assert!(seen > 0, "Guardian has objects whose shape is only in their physics model");
 }
+
+#[test]
+fn a_plant_without_a_trunk_is_a_bush() {
+    let (leaf, stem, root, block) = ((0, 0), (2, 1), (5, 4), (2, 2));
+    let fern = [leaf, leaf, leaf, leaf, stem, root];
+    assert!(is_bush(PLANT, 9, &fern));
+    assert!(!is_bush(0, 9, &fern), "only what the model calls a plant");
+    assert!(is_bush(PLANT, 6, &[block, block, block, stem, root]));
+    let pine = [leaf, leaf, leaf, leaf, stem, stem, (0, 1), (0, 1), root];
+    assert!(!is_bush(PLANT, 9, &pine));
+    assert!(is_bush(PLANT, 0, &[stem, stem, stem, stem, (5, 1)]), "a vine hangs on no spring");
+}

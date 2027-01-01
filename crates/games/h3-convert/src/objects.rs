@@ -157,6 +157,10 @@ pub const CREATURE_BODY: &str = "a Halo 2 creature's body is its crea spheres (b
 /// animation graph, in Halo 3 as in Halo 2, not by their bodies.
 pub const MACHINE_BODY: &str = "a machine's parts move by its device and its animation, as in Halo 2 (by design: the same motion)";
 
+/// Why a bush has no collision here, and why that loses nothing a player
+/// feels: in Halo 3 it bends out of the way.
+pub const BUSH_BODY: &str = "a bush gives way to whoever walks through it, as in Halo 3 (by design: Halo 2 has no body that bends)";
+
 /// A static crate's body mass (kilograms): a fixed body does not move, so
 /// the mass only has to be positive (the block-out pieces' figure,
 /// `content/blockout/kit.yaml` `physics.mass`).
@@ -1471,14 +1475,19 @@ fn convert_object_for<R: Read + Seek>(
     };
     // The collision model; with none, the physics model's solid shapes
     // ([`crate::physics_shapes`]).
+    let is_bush = bodies.as_ref().is_some_and(|(_, b)| b.is_bush) && !debris;
     let mut coll = match (refs3.collision, refs3.physics) {
+        (_, Some(p)) if is_bush => {
+            losses.push((h3_key(&set.main, p, prefix)?, format!("{what}: no collision: {BUSH_BODY}")));
+            None
+        }
         (None, Some(p)) => {
             crate::physics_shapes::collision_from_physics(set, p, prefix, halo2, &m.nodes, &what, &mut losses)?
         }
         (c, _) => collision_of(set, Some(hlmt_id), c, prefix, halo2, &what, &mut losses)?,
     };
     // A push-only model has no solid collision to lose.
-    if group == b"bloc" && coll.is_none() && phantoms.is_none() {
+    if group == b"bloc" && coll.is_none() && phantoms.is_none() && !is_bush {
         losses.push((source.clone(), CRATE_COLLISION_LEFT_OUT.into()));
     }
     // A crate stands on a physics model built from its collision, at the

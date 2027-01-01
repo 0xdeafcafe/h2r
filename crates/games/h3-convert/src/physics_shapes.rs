@@ -869,6 +869,23 @@ pub struct BodyMotion {
     /// Its phantom shapes and phantom types: a lift's or man cannon's push
     /// ([`crate::phantoms`]), which stands where the scenery is placed.
     pub phantoms: usize,
+    /// It is a bush: a plant ([`PLANT`]) with no trunk. Its leaves and stems
+    /// hang on springs, and whoever walks into it pushes them aside.
+    pub is_bush: bool,
+}
+
+/// The `phmo` flag of a plant (`expensive_plant`).
+const PLANT: i64 = 2;
+/// The pills that stand on each other in a tree's trunk, at least. A bush has
+/// one stem, and a fern's or a vine's are leaves.
+const TRUNK: usize = 2;
+
+/// Whether a `phmo`'s bodies make a bush: each as its motion type and its
+/// shape type.
+fn is_bush(flags: i64, springs: usize, bodies: &[(i64, i64)]) -> bool {
+    let (box_motion, pill) = (2, 1);
+    let trunk = bodies.iter().filter(|b| **b == (box_motion, pill)).count();
+    flags & PLANT != 0 && (springs == 0 || trunk < TRUNK)
 }
 
 /// The motion of the rigid bodies of the `phmo`: dynamic when any body
@@ -886,6 +903,9 @@ pub(crate) fn bodies_of(s: &Struct) -> Result<BodyMotion> {
         out.motors += block(s, name)?.len();
     }
     out.phantoms = block(s, "phantoms")?.len() + block(s, "phantom_types")?.len();
+    let bodies = block(s, "rigid_bodies")?.iter().map(|b| Ok((int(b, "motion_type")?, int(b, "shape_type")?)));
+    let springs = block(s, "damped_spring_motors")?.len();
+    out.is_bush = is_bush(int(s, "flags")?, springs, &bodies.collect::<Result<Vec<_>>>()?);
     Ok(out)
 }
 

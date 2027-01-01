@@ -80,7 +80,8 @@ pub const STRUCTURE: u32 = 266;
 /// A model's sections follow no more bones than a draw has room for.
 /// A mesh that numbers its bones itself is drawn on the right ones. Scenery stands
 /// where it is placed: a screen stays on its wall.
-pub const LEVEL: u32 = 281;
+/// A bush lets whoever walks into it through.
+pub const LEVEL: u32 = 282;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A
