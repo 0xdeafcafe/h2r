@@ -99,6 +99,16 @@ pub const VEHICLES: &[(&str, &str)] = &[
     ),
     // The plasma cannon turret on Halo 2's Covenant turret, as the Shade.
     ("objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "objects\\vehicles\\c_turret_ap\\c_turret_ap"),
+    // What only missions have: the missile pod on its mount, the Sentinels'
+    // hatch (a turret type block nobody mans), Truth's throne as a hologram
+    // and the drop pod.
+    (r"objects\weapons\turret\missile_pod\missile_pod", r"objects\vehicles\h_turret_ap\h_turret_ap"),
+    (r"objects\levels\shared\sentinel_emitter\sentinel_emitter", r"objects\vehicles\c_turret_ap\c_turret_ap"),
+    (
+        r"objects\vehicles\gravity_throne\gravity_throne_holo\gravity_throne_holo",
+        r"objects\vehicles\gravity_throne\gravity_throne",
+    ),
+    (r"objects\vehicles\insertion_pod\insertion_pod", r"objects\vehicles\insertion_pod\insertion_pod"),
     // Snowbound's Covenant defender (`cov_defender`, a turret type block)
     // on the same turret, manned: the automated fire is the map's turret AI.
     (
