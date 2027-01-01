@@ -24,8 +24,9 @@
 //! ([`BLOCK_AHEAD`]), where it could not get past, is blacklisted with the
 //! waypoint so the new way avoids it if one can.
 //!
-//! A way that is low needs none of those but a bent back, so it walks the
-//! first [`DUCK_TICKS`] after a repath crouched.
+//! A way that is low needs none of those but a bent back, so every second
+//! repath on the same spot walks its first [`DUCK_TICKS`] crouched. A bent
+//! back is slow, and its progress is measured so ([`DUCK_PACE`]).
 //!
 //! Off the walking map none of that may move it: [`trap`] hops out.
 
@@ -61,9 +62,11 @@ pub const JUMP_TICKS: u32 = 3;
 /// along the way it wanted to go: where it could not get past.
 pub const BLOCK_AHEAD: f32 = 0.5;
 
-/// How long it walks crouched after a repath (2 s): under a half-shut door,
-/// where neither a jump nor a step aside leads on.
+/// How long it walks crouched after a second repath (2 s): under a half-shut
+/// door, where neither a jump nor a step aside leads on.
 pub const DUCK_TICKS: u32 = 60;
+/// The part of [`PROGRESS`] that is progress while crouched.
+pub const DUCK_PACE: f32 = 0.3;
 
 /// How far along the escalation the bot is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -121,6 +124,8 @@ pub struct Stuck {
     relapse: Option<(Level, u32)>,
     /// It walks crouched until then.
     duck: Option<u32>,
+    /// The repaths since it last got away from a spot.
+    here: u32,
     /// Held in one place whatever it tries.
     pub trap: trap::Trap,
     /// How many times it has had to repath (for logs and tests).
@@ -220,7 +225,8 @@ impl Stuck {
         let (anchor, anchor_tick) = *self.anchor.get_or_insert((at, tick));
         let wl = (want[0] * want[0] + want[1] * want[1]).sqrt();
         let forward = ((at[0] - anchor[0]) * want[0] + (at[1] - anchor[1]) * want[1]) / wl;
-        if forward >= PROGRESS {
+        let enough = if self.duck.is_some() { PROGRESS * DUCK_PACE } else { PROGRESS };
+        if forward >= enough {
             self.anchor = Some((at, tick));
             if self.level != Level::Moving {
                 self.relapse = Some((self.level, tick));
@@ -247,6 +253,7 @@ impl Stuck {
         let mut give_up_goal = false;
         if dist_xy(at, pen) > PEN_RADIUS {
             self.pen = Some((at, tick));
+            self.here = 0;
         } else if tick.wrapping_sub(pen_tick) >= PEN_TICKS {
             give_up_goal = true;
         }
@@ -272,7 +279,8 @@ impl Stuck {
                 self.blacklist(w, tick);
             }
             self.repaths += 1;
-            self.duck = Some(tick.wrapping_add(DUCK_TICKS));
+            self.here += 1;
+            self.duck = (self.here % 2 == 0).then(|| tick.wrapping_add(DUCK_TICKS));
             self.relapse = None;
             if give_up_goal {
                 self.reset();

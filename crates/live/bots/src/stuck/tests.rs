@@ -79,17 +79,21 @@ fn it_escalates_one_step_a_window() {
 }
 
 #[test]
-fn after_a_repath_it_ducks_for_a_while() {
+fn every_second_repath_on_a_spot_ducks_for_a_while() {
     let mut s = Stuck::new();
-    let before = stay(&mut s, [0.0; 3], 0, WINDOW);
-    assert!(before.iter().all(|(_, u)| !u.crouch));
-    stay(&mut s, [0.0; 3], WINDOW, 4 * WINDOW + 1);
-    // Under the door it goes on, crouched until it is well through.
-    let crouched = (1..2 * DUCK_TICKS).filter(|&t| {
-        let at = [t as f32 * 0.03, 0.0, 0.0];
-        s.step(4 * WINDOW + t, at, Some(EAST), Some(WALL), Some(GOAL)).crouch
-    });
-    assert_eq!(crouched.count() as u32, DUCK_TICKS - 1);
+    let first = stay(&mut s, [0.0; 3], 0, PEN_TICKS);
+    assert_eq!(first.iter().filter(|(_, u)| u.repath).count(), 1);
+    // The first new way is tried upright (a crouched jump is not a walk).
+    let after = first.iter().skip_while(|(_, u)| !u.repath).skip(1);
+    assert!(after.take(WINDOW as usize).all(|(_, u)| !u.crouch));
+    let second = (PEN_TICKS..4 * PEN_TICKS).find(|&t| s.step(t, [0.0; 3], Some(EAST), Some(WALL), Some(GOAL)).repath);
+    let second = second.expect("a second repath");
+    // Under the door it goes on, slowly, crouched until it is well through.
+    let steps: Vec<_> = (1..2 * DUCK_TICKS)
+        .map(|t| s.step(second + t, [t as f32 * 0.006, 0.0, 0.0], Some(EAST), Some(WALL), Some(GOAL)))
+        .take(DUCK_TICKS as usize - 1)
+        .collect();
+    assert!(steps.iter().all(|u| u.crouch && !u.repath), "crawling is getting on");
 }
 
 #[test]
