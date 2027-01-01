@@ -724,8 +724,14 @@ fn the_campaign_goal_is_one_instruction() {
 
 #[test]
 fn a_ramp_beside_a_moving_light_is_no_lift() {
-    assert!(journey::is_carried([0.0; 3], [0.0, 0.1, 0.4]), "a lift");
-    assert!(journey::is_carried([0.0; 3], [0.0, 0.0, -0.4]), "a lift going down");
-    assert!(!journey::is_carried([0.0; 3], [0.7, 0.0, 0.3]), "a ramp");
-    assert!(!journey::is_carried([0.0; 3], [0.0, 0.0, 0.02]), "standing");
+    let rides = |heights: &[f32], along: f32| {
+        let mut ride = journey::Ride::default();
+        heights.iter().zip(1..).any(|(&z, i)| ride.step([along * i as f32, 0.0, z]))
+    };
+    assert!(rides(&[0.3, 0.6, 0.9], 0.0), "a lift");
+    assert!(rides(&[-0.3, -0.6, -0.9], 0.05), "a lift going down");
+    assert!(!rides(&[0.3, 0.6, 0.9], 0.7), "a ramp");
+    assert!(!rides(&[0.02, 0.04, 0.06], 0.0), "standing");
+    assert!(!rides(&[0.5, 0.6, 0.1, 0.0], 0.0), "a jump");
+    assert!(!rides(&[0.4, 0.4, 0.0, 0.4, 0.0], 0.0), "up and down a step");
 }
