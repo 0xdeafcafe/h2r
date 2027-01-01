@@ -40,7 +40,7 @@ const MARKERS: [&str; 6] = [
     "hud_activate_team_nav_point_object",
 ];
 /// The loaded structure's index (`engine::visibility_setup::points`).
-const BSP_INDEX: u32 = 0x0046_86c4;
+pub(crate) const BSP_INDEX: u32 = 0x0046_86c4;
 
 /// The map's nav mesh as the ground the journey walks.
 struct Mesh<'a>(Option<&'a MapData>);
@@ -170,9 +170,6 @@ impl Play {
             *self = Self::new(self.hints);
             self.map.clone_from(&v.map);
         }
-        if self.mesh.is_none() {
-            self.mesh = mesh();
-        }
         let was = self.sight.at;
         self.sight.tick = v.tick;
         self.sight.firing = firing;
@@ -186,6 +183,16 @@ impl Play {
         if self.looked.is_none_or(|t| v.tick < t || v.tick - t >= LOOK) {
             self.looked = Some(v.tick);
             self.fault = self.look(v, m).err();
+        }
+        // Another structure of the level has a walking map of its own.
+        let held = self.mesh.as_ref();
+        let now = bots::cache::current();
+        if held.is_none() || now.is_some_and(|n| held.is_some_and(|h| !Arc::ptr_eq(h, &n))) {
+            self.mesh = mesh();
+            if self.mesh.is_some() {
+                self.spots.clear();
+                self.journey.new_ground(self.sight.bsp);
+            }
         }
         // A script that asks for something in a place wants both at once:
         // to step out of it starts the test over.

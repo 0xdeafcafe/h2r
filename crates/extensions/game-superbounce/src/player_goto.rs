@@ -303,6 +303,7 @@ impl Job {
         let read = ctx
             .read_guest(|m| {
                 let map = crate::health::loaded_nav_key(m).ok();
+                crate::bot_glue::follow_structure(m.u16(crate::player_bot::journey::BSP_INDEX).ok());
                 let file = crate::map_slots::active_file(&crate::layout_glue::ReadGm(m));
                 (map, file, crate::superbounce_verify::read_seat(m, PLAYER))
             })

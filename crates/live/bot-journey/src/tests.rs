@@ -392,3 +392,21 @@ fn the_report_reads_back() {
         p.brain.report()
     );
 }
+
+#[test]
+fn another_structure_has_ground_of_its_own() {
+    let ground = Grid::new(&["....."]);
+    let sight = Sight { at: ground.middle(0), alive: true, ..Sight::default() };
+    let mut j = Journey::new(false);
+    j.step(&sight, &ground);
+    let here = j.ever.clone();
+    assert!(!here.is_empty());
+    j.new_ground(1);
+    assert!(j.ever.is_empty() && j.aim.is_none());
+    assert_eq!(j.report().ground_seen as usize, here.len());
+    j.new_ground(0);
+    assert_eq!(j.ever, here);
+    // The same structure's map made again is numbered afresh.
+    j.new_ground(0);
+    assert!(j.ever.is_empty() && j.others.is_empty());
+}

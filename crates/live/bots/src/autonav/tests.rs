@@ -676,6 +676,11 @@ fn only_results_for_the_current_visit_can_publish() {
     assert!(!l.accepts("zanzibar", first));
     l.changed("zanzibar");
     assert!(!l.accepts("lockout", first));
+    // A campaign level moves to another of its structures, and back to the
+    // first with the next level.
+    assert!(l.moved(2) && !l.moved(2));
+    l.changed("lockout");
+    assert!(!l.moved(0));
     l.changed("lockout");
     assert!(!l.accepts("lockout", first), "a late build/read from the first visit");
     assert!(l.accepts("lockout", l.generation));

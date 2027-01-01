@@ -37,6 +37,11 @@ a script that waits there again wants it again).
 | Ground across a gap, while driving | 40 | cells feet can't reach |
 | Get in a vehicle | 10 | the nearest upright one with a free driver's seat |
 
+A level in several structures has a walking map for each. When the level
+moves to another, the bots take that one's map, and the Clanker starts on its
+ground with what it remembers of it (`bots::autonav::structure`,
+`Journey::new_ground`).
+
 With none of these worth anything it goes for the nearest enemy, gets out of
 its vehicle, or stands by a shut door for 40 seconds. On a lift that moves
 it stands still.

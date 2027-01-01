@@ -335,6 +335,7 @@ impl hooks::Feature for Bots {
                 }
                 let mut mem = rt.memory();
                 load_map_data(&map, &reader, &mem);
+                follow_structure(mem.u16(STRUCTURE).ok());
                 let result = phantoms.tick(&mut *mem, f);
                 // A co-op campaign this console hosts with Clankers: the
                 // people they assist and the campaign's leash for their
@@ -492,6 +493,28 @@ impl MapLoader {
 
 /// Read map bot data on the game thread (`1`).
 pub const MAP_INLINE_ENV: &str = "H2_BOTS_MAP_INLINE";
+
+/// The word that holds the structure the level runs; `0xffff`: none.
+const STRUCTURE: u32 = 0x0046_86c4;
+
+/// Gives the bots the walking map of the structure the level runs now: a
+/// campaign level moves between several.
+pub fn follow_structure(part: Option<u16>) {
+    let Some(part) = part.filter(|p| *p != u16::MAX) else { return };
+    let Some((name, generation)) = bots::autonav::structure(usize::from(part)) else { return };
+    let Some(dir) = bots::spots::verified_dir() else { return };
+    let read = move || {
+        if let Err(why) = bots::autonav::load_cached(&dir, &name, generation, None) {
+            logging::info!(target: "bots", "{name}: no walking map of structure {part}: {}", why.why());
+        }
+    };
+    if std::env::var(MAP_INLINE_ENV).is_ok_and(|v| v == "1") {
+        return read();
+    }
+    if let Err(e) = background::spawn("bots-structure", read) {
+        logging::warn!(target: "bots", "no thread to read a walking map: {e}");
+    }
+}
 
 fn load_map_data(
     seen: &Mutex<NavMap>,

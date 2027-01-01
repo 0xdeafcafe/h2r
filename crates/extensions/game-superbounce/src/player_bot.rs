@@ -357,6 +357,7 @@ impl Seat {
             self.map.clone_from(&v.map);
             self.nav = None;
         }
+        crate::bot_glue::follow_structure(m.u16(journey::BSP_INDEX).ok());
         if self.nav.as_ref().is_none_or(|n| n.state != NAV_READY)
             && let Some(map) = &self.map
         {
@@ -946,7 +947,7 @@ fn running_route(b: &Books) -> bool {
 }
 
 mod asks;
-mod journey;
+pub(crate) mod journey;
 pub mod route;
 
 /// Adds the method to `agent`.

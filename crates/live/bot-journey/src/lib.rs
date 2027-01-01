@@ -206,6 +206,10 @@ pub struct Journey {
     /// Ground seen in this search, and ever.
     seen: HashSet<u32>,
     ever: HashSet<u32>,
+    /// The structure that ground is in, and what it saw of the others: the
+    /// cells of each are numbered from 0.
+    structure: i32,
+    others: BTreeMap<i32, (HashSet<u32>, HashSet<u32>)>,
     /// What the scripts have waited for, and the doors that have opened:
     /// only the first time of each is getting somewhere.
     waits: HashSet<String>,
@@ -262,6 +266,8 @@ impl Journey {
             hints,
             seen: HashSet::new(),
             ever: HashSet::new(),
+            structure: 0,
+            others: BTreeMap::new(),
             waits: HashSet::new(),
             opened: HashSet::new(),
             walls: HashSet::new(),
@@ -289,7 +295,8 @@ impl Journey {
             stuck: self.stuck.clone(),
             by_itself: self.by_itself,
             by_hint: self.by_hint,
-            ground_seen: self.ever.len() as u32,
+            ground_seen: self.ever.len() as u32
+                + self.others.values().map(|(_, ever)| ever.len() as u32).sum::<u32>(),
             searches: self.searches,
             quiet_ticks: self.quiet,
             steps: self.steps.clone(),
@@ -345,6 +352,19 @@ impl Journey {
             goal: self.aim.as_ref().map(|a| a.goal),
             replan: false,
             press,
+        }
+    }
+
+    /// The ground is another's now: that of `structure`. What it was after
+    /// and had given up on is looked at again there.
+    pub fn new_ground(&mut self, structure: i32) {
+        self.end(Outcome::Dropped);
+        self.afresh();
+        self.tries.retain(|key, _| key.0 != Kind::Explore);
+        let (seen, ever) = self.others.remove(&structure).unwrap_or_default();
+        let was = (std::mem::replace(&mut self.seen, seen), std::mem::replace(&mut self.ever, ever));
+        if structure != self.structure {
+            self.others.insert(std::mem::replace(&mut self.structure, structure), was);
         }
     }
 

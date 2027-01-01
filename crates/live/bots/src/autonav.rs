@@ -1018,7 +1018,8 @@ impl Worker {
                 header.name,
                 t.elapsed().as_secs_f32()
             ));
-            self.publish_build(&header.name, &bsps[0].data, generation);
+            let parts: Vec<&MapData> = bsps.iter().map(|b| -> &MapData { &b.data }).collect();
+            self.publish_build(&header.name, &parts, generation);
             sum.built.push(header.name.clone());
             self.keep_spots(src.as_mut(), &header.name, header.fingerprint);
             drop(src);
@@ -1052,7 +1053,7 @@ impl Worker {
                     },
                     t.elapsed().as_secs_f32()
                 ));
-                self.publish_build(&header.name, d, generation);
+                self.publish_build(&header.name, &bsps.iter().collect::<Vec<_>>(), generation);
                 sum.built.push(header.name.clone());
                 if let Some((dir, key)) = self.shared_dir().zip(digest) {
                     shared_cache::save_nav(dir, key, stamp, &bsps);
@@ -1163,11 +1164,12 @@ impl Worker {
         }
     }
 
-    fn publish_build(&mut self, name: &str, data: &MapData, generation: Option<u64>) {
-        (self.on_built)(name, data);
+    fn publish_build(&mut self, name: &str, parts: &[&MapData], generation: Option<u64>) {
+        (self.on_built)(name, parts[0]);
         if let Some(generation) = generation
-            && current_load(name, generation)
-            && offer(name, Arc::new(data.clone()), generation)
+            && let Some(part) = current_part(name, generation)
+            && let Some(data) = parts.get(part)
+            && offer_part(name, Arc::new((*data).clone()), generation, part)
         {
             (self.log)(&format!("bots: {name}: the new nav mesh is in use"));
         }
@@ -1275,12 +1277,21 @@ pub fn summary_line(s: &Summary, secs: f32) -> String {
 pub struct Loaded {
     name: String,
     generation: u64,
+    /// The structure the level runs now: a campaign level moves between
+    /// several, each with a mesh of its own.
+    part: usize,
 }
 
 impl Loaded {
     pub fn changed(&mut self, name: &str) {
         self.name = name.to_owned();
         self.generation = self.generation.wrapping_add(1);
+        self.part = 0;
+    }
+
+    /// The level runs structure `part` now. True when it ran another.
+    pub fn moved(&mut self, part: usize) -> bool {
+        !self.name.is_empty() && std::mem::replace(&mut self.part, part) != part
     }
 
     /// Whether `map` is the loaded one, whichever load of it.
@@ -1298,6 +1309,7 @@ impl Loaded {
 static LOADED: Mutex<Loaded> = Mutex::new(Loaded {
     name: String::new(),
     generation: 0,
+    part: 0,
 });
 
 fn current_load(map: &str, generation: u64) -> bool {
@@ -1305,6 +1317,19 @@ fn current_load(map: &str, generation: u64) -> bool {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .accepts(map, generation)
+}
+
+/// The structure `map` runs now, while that load of it is the current one.
+fn current_part(map: &str, generation: u64) -> Option<usize> {
+    let l = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    l.accepts(map, generation).then_some(l.part)
+}
+
+/// The level runs structure `part` now ([`load_cached`] reads its mesh).
+/// Gives the map and its load when that changed.
+pub fn structure(part: usize) -> Option<(String, u64)> {
+    let mut l = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    l.moved(part).then(|| (l.name.clone(), l.generation))
 }
 
 /// Clear the active map and return the load generation and retired data.
@@ -1339,6 +1364,18 @@ pub(crate) fn loaded_change(previous: &str) -> Option<String> {
 pub fn offer(map: &str, data: Arc<MapData>, generation: u64) -> bool {
     let l = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if !l.accepts(map, generation) {
+        return false;
+    }
+    let retired = cache::replace_current(Some(data));
+    drop(l);
+    drop(retired);
+    true
+}
+
+/// [`offer`], while the level still runs structure `part`.
+fn offer_part(map: &str, data: Arc<MapData>, generation: u64, part: usize) -> bool {
+    let l = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    if !l.accepts(map, generation) || l.part != part {
         return false;
     }
     let retired = cache::replace_current(Some(data));
@@ -1404,18 +1441,36 @@ pub fn collision_edited(bsp: Arc<tags::collision::Bsp>) -> bool {
 /// must match the header the active slot's mounted source supplied. A
 /// manual or sim run has only the local file. Publish the mesh first so
 /// that attaching a large cached grid does not delay movement.
+///
+/// It reads the mesh of the structure the level runs now, and the next
+/// one's when the level moves on meanwhile.
 pub fn load_cached(
     dir: &Path,
     map: &str,
     generation: u64,
     expected: Option<Stamp>,
 ) -> Result<(), Status> {
-    if !current_load(map, generation) {
-        return Ok(());
+    let mut read = None;
+    while let Some(part) = current_part(map, generation) {
+        if read == Some(part) {
+            break;
+        }
+        load_part(dir, map, generation, expected, part)?;
+        read = Some(part);
     }
+    Ok(())
+}
+
+fn load_part(
+    dir: &Path,
+    map: &str,
+    generation: u64,
+    expected: Option<Stamp>,
+    part: usize,
+) -> Result<(), Status> {
     let (data, stamp) = {
         let _stage = timeline::setup::Stage::Nav.worker();
-        let bytes = std::fs::read(dir.join(cache::file_name(map, 0))).map_err(|e| {
+        let bytes = std::fs::read(dir.join(cache::file_name(map, part))).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 Status::Missing
             } else {
@@ -1425,19 +1480,20 @@ pub fn load_cached(
         let (data, stamp) = decode_cached(&bytes, expected)?;
         (Arc::new(data), stamp)
     };
-    if offer(map, Arc::clone(&data), generation) {
+    if offer_part(map, Arc::clone(&data), generation, part) {
         eprintln!(
-            "bots: {map}: {} polygons, {} links, {} wall triangles",
+            "bots: {map}: structure {part}: {} polygons, {} links, {} wall triangles",
             data.nav.polys.len(),
             data.nav.edges.len(),
             data.walls.tris.len(),
         );
         let _stage = timeline::setup::Stage::Visibility.worker();
-        eprintln!("{}", crate::vis::load(dir, map, 0, stamp, &data.walls));
+        eprintln!("{}", crate::vis::load(dir, map, part, stamp, &data.walls));
         // The superbounce spots saved beside the mesh, for a run with no
         // worker to restore them (sim mode never starts one): published
         // when the file is this map's and this scanner's.
-        if !crate::spots::has_scan(map)
+        if part == 0
+            && !crate::spots::has_scan(map)
             && let Some(found) =
                 crate::spots::read(dir, map, crate::spots::stamp(stamp.fingerprint))
         {
