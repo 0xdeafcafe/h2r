@@ -3043,7 +3043,7 @@ pub fn gameplay_from(switches: &[(i16, i16)], scripted: &BTreeSet<usize>) -> BTr
 fn script_source(disc: &Disc, map: &mut MapReader) -> Result<String> {
     let bytes = disc.read("/default.xbe")?;
     let xbe = xbe::Xbe::parse(&bytes)?;
-    let mut catalog = hs::Catalog::from_xbe(&xbe)?;
+    let mut catalog = hs::Catalog::from_xbe(&xbe)?.with_host_builtins();
     let scripts = hs::Scenario::read(map)?;
     catalog.observe(&scripts)?;
     Ok(scripts.decompile(&catalog, None)?.source)

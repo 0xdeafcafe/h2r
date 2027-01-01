@@ -102,6 +102,8 @@ A later call with the same stack location, BSP, camera, MXCSR and input words pu
 
 `native_render::decorators::plan` takes the draws whose material (set, shader, the two item bytes, layer) the stage has. Each run of consecutive instances with the same material, `c[53]` and index range is one batch. Joining only neighbours keeps the guest's order. `Plan::slots` are the items the guest would skip.
 
+The colour in `v15` is as the level kept it. A level whose camera moves its exposure installs a curve (`native_render::plant_light`), and the plan takes each instance's colour through it. Only imported Halo 3 levels do (docs/games/h3/plants.md).
+
 ### The loader
 
 `native_render::decorators_load` is called from boot's glue.

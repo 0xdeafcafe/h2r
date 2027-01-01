@@ -63,6 +63,7 @@ pub mod cinematic_gpu;
 #[cfg(feature = "gpu")]
 pub mod cloud_cover;
 pub mod film_lights;
+pub mod plant_light;
 pub mod scripted_exposure;
 #[cfg(feature = "gpu")]
 pub mod clouds;

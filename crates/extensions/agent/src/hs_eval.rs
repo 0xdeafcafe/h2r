@@ -133,7 +133,8 @@ fn tables(m: &dyn GuestMemory) -> Result<(Scenario, Catalog), RpcError> {
     let scenario = Scenario::read_memory(base, &read)
         .map_err(|e| unavailable(format!("the loaded map's scripts do not read: {e}")))?;
     let mut catalog = Catalog::from_memory(&read, &|at| (0x1000..CODE_END).contains(&at))
-        .map_err(|e| unavailable(format!("the builtin table does not read: {e}")))?;
+        .map_err(|e| unavailable(format!("the builtin table does not read: {e}")))?
+        .with_host_builtins();
     catalog
         .observe(&scenario)
         .map_err(|e| unavailable(format!("the loaded map's scripts do not check: {e}")))?;

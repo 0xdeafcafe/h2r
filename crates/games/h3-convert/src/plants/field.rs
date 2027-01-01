@@ -18,6 +18,8 @@ use h1_convert::structure as h1s;
 use h3_map::resource::MapSet;
 use h3_map::tag::Struct;
 use h3_map::{FourCc, H3Map, TagId as H3Id};
+use h3_render::exposure::{plant_light, plant_stops};
+use h3_render::world::exposure_of_stops;
 use h3_tags::shader::Family;
 use level_packs::lightmap_bundle::{ShLevel, ShPage, f16_pack};
 use map::TagId;
@@ -45,10 +47,6 @@ const UPRIGHT: f32 = 0.5;
 /// The coefficient of a flat light in a page: `L00` times this is the light
 /// a surface takes of it (`0.886227 / pi`).
 const FLAT: f32 = 0.282_094_8;
-/// The albedo the cache's light is matched to Halo 3's at.
-const ALBEDO: f32 = 0.2;
-/// Halo 3's scale from stops to its frame.
-const FRAME: f32 = 0.669_43;
 
 /// One plant of a structure.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -413,23 +411,14 @@ fn cached(p: &Placed, light: V3, exposure: f32) -> Plant {
 }
 
 /// The byte of Halo 2's instance light that shows an exposed light as Halo
-/// 3's frame does. Halo 2 draws `texel * 2 * byte / 255`, both ends in the
-/// frame's gamma; Halo 3 draws the root of its tone curve, `1.5 x - 0.5 x^3`
-/// of the lit colour. The two are one at [`ALBEDO`].
+/// 3's frame does. The view's own exposure moves it again as it is drawn.
 fn lit_byte(exposed: f32) -> u32 {
-    let x = (exposed.max(0.0) * ALBEDO).min(1.0);
-    let screen = (x * (1.5 - 0.5 * x * x)).sqrt();
-    (screen / ALBEDO.sqrt() * 0.5 * 255.0).round().min(255.0) as u32
+    (plant_light(exposed) * 255.0).round().min(255.0) as u32
 }
 
 /// What a camera of `stops` multiplies light by before the frame.
 pub fn exposure(camera: Option<&level_packs::lightmap_bundle::Exposure>) -> f32 {
-    let stops = camera.map_or(0.0, |e| match e.auto {
-        // It moves between the two with what is seen.
-        true => (e.minimum + e.maximum) / 2.0,
-        false => e.exposure.clamp(e.minimum.min(e.maximum), e.maximum.max(e.minimum)),
-    });
-    FRAME * stops.exp2()
+    exposure_of_stops(camera.map_or(0.0, plant_stops))
 }
 
 /// The turn that brings a plant's own forward to `forward`: Halo 2 turns

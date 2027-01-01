@@ -120,6 +120,14 @@ pub struct RouteEntry {
     pub index: u16,
     /// The middle of its box, in world units.
     pub centre: [f32; 3],
+    /// The box: a corner, its forward, left and up, and its length along
+    /// each. A spot is inside when it lies within all three lengths.
+    #[serde(default)]
+    pub corner: [f32; 3],
+    #[serde(default)]
+    pub axes: [[f32; 3]; 3],
+    #[serde(default)]
+    pub size: [f32; 3],
     /// The script that tests it first.
     pub script: String,
     /// `player`: tested against the player(s); `save`: tested beside a
@@ -198,6 +206,9 @@ mod tests {
                 trigger: "tv_bridge".into(),
                 index: 3,
                 centre: [1.0, 2.0, 3.0],
+                corner: [0.0, 1.0, 2.0],
+                axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                size: [2.0; 3],
                 script: "mission".into(),
                 why: "player".into(),
             }],

@@ -982,7 +982,7 @@ and converted Halo 1 levels (a10 .. d40) share.
 | Names | the token the scripts spell the volume with; the atom's value bits are its block index |
 | Boxes | `scnr+0x108`, stride `0x44`. A volume parented to an object, or degenerate, has no world box: named in `left_out` |
 
-Reply: `{route: [{trigger, index, centre, script, why}], volumes,
+Reply: `{route: [{trigger, index, centre, corner, axes, size, script, why}], volumes,
 scripts, left_out, switches}`, `why` `player` or `save`. `player.bot` takes the
 entries as `{"trigger": index}` waypoints; `scripts/campaign-sweep` does
 just that.

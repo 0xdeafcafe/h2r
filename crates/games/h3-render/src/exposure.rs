@@ -155,6 +155,43 @@ impl DerefMut for Reducer {
     }
 }
 
+/// The albedo a plant's kept light is right for.
+pub const PLANT_ALBEDO: f32 = 0.2;
+
+/// The stops a level's plants are made at: the camera's own, or the middle
+/// of what it moves between.
+pub fn plant_stops(e: &Exposure) -> f32 {
+    match e.auto {
+        true => (e.minimum + e.maximum) / 2.0,
+        false => e.exposure.clamp(e.minimum.min(e.maximum), e.maximum.max(e.minimum)),
+    }
+}
+
+/// The light a plant shows for an exposed one: Halo 2 draws
+/// `texel * 2 * light`, both ends in the frame's gamma, and Halo 3 the
+/// root of its tone curve, `1.5 x - 0.5 x^3` of the lit colour. The two are
+/// one at [`PLANT_ALBEDO`].
+pub fn plant_light(exposed: f32) -> f32 {
+    let x = (exposed.max(0.0) * PLANT_ALBEDO).min(1.0);
+    (x * (1.5 - 0.5 * x * x)).sqrt() / PLANT_ALBEDO.sqrt() * 0.5
+}
+
+/// The kept light to the one `gain` times as exposed.
+fn plant_curve(gain: f32) -> native_render::plant_light::Curve {
+    native_render::plant_light::Curve::of(|kept| {
+        // [`plant_light`] only rises: halving finds what it was made of.
+        let (mut low, mut high) = (0.0f32, 1.0 / PLANT_ALBEDO);
+        for _ in 0..24 {
+            let mid = (low + high) / 2.0;
+            match plant_light(mid) < kept {
+                true => low = mid,
+                false => high = mid,
+            }
+        }
+        plant_light(low * gain)
+    })
+}
+
 /// The law an H3 world draws with and its clock: stepped once each
 /// 1/30 s of the frames drawn ([`TICKS_PER_SECOND`]), at most
 /// [`Driver::MOST_STEPS`] a frame.
@@ -235,7 +272,7 @@ impl Driver {
     }
 
     /// Steps the law for the time since the last frame, with the newest
-    /// measure, and gives the camera to draw with.
+    /// measure, and gives the camera to draw with. The plants follow it.
     pub fn frame(&mut self) -> Camera {
         let steps = self.clock.ticks(TICKS_PER_SECOND, Self::MOST_STEPS);
         let measure = self.live.latest();
@@ -246,6 +283,27 @@ impl Driver {
                 self.law.step(measure);
             }
         }
-        self.camera()
+        let camera = self.camera();
+        native_render::plant_light::set(plant_curve(camera.exposure / exposure_of_stops(plant_stops(&self.made_of.0))));
+        camera
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plants_light_stays_as_kept_at_its_own_stops_and_follows_the_view_from_there() {
+        let (same, up) = (plant_curve(1.0), plant_curve(2.0));
+        // On the curve's own steps, where nothing is read between two.
+        for step in [1, 4, 16, 32] {
+            let kept = step as f32 / 64.0;
+            assert!((same.at(kept) - kept).abs() < 1e-3, "{kept}: {}", same.at(kept));
+            // The curve is nearly straight where it is dark: a stop is a
+            // root of two on the screen.
+            assert!(up.at(kept) > kept && up.at(kept) <= kept * 2f32.sqrt() + 1e-3, "{kept}: {}", up.at(kept));
+        }
+        assert!((up.at(1.0 / 64.0) * 64.0 - 2f32.sqrt()).abs() < 1e-2);
     }
 }

@@ -380,6 +380,7 @@ impl Host for Glue {
         native_render::cloud_cover::retire();
         native_render::scripted_exposure::retire();
         native_render::film_lights::retire();
+        native_render::plant_light::retire();
         native_render::sun_world::set_cascades_live(false);
     }
 }

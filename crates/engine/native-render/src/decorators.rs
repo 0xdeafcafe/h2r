@@ -29,6 +29,9 @@ pub fn instance_attributes() -> [(u32, u64); REGISTERS] {
     std::array::from_fn(|n| (u32::from(FIRST_REGISTER) + n as u32, 16 * n as u64))
 }
 
+/// Which of an instance's rows its light is (`v15`).
+const LIGHT: usize = REGISTERS - 1;
+
 /// Layer in which the BSP decal decorator handler submits its passes.
 #[cfg(feature = "gpu")]
 pub const DECAL_LAYER: u8 = crate::layers_load::TRANSPARENT_LAYER;
@@ -126,6 +129,7 @@ impl Plan {
 /// draws; the others are the guest's (counted in [`Plan::refused`]).
 pub fn plan(scene: &FrameScene, view: &View, has: impl Fn(&Material) -> bool) -> Plan {
     let mut out = Plan { camera: Some(view.camera), ..Plan::default() };
+    let curve = crate::plant_light::now();
     for draw in scene.decorators_of(view) {
         let material = Material::of(draw);
         if !has(&material) {
@@ -135,7 +139,13 @@ pub fn plan(scene: &FrameScene, view: &View, has: impl Fn(&Material) -> bool) ->
         out.slots.push(draw.slot);
         for i in scene.decorator_instances_of(draw) {
             let n = out.instances.len() as u32;
-            out.instances.push(i.registers);
+            let mut registers = i.registers;
+            if let Some(curve) = &curve {
+                for light in &mut registers[LIGHT][..3] {
+                    *light = curve.at(*light);
+                }
+            }
+            out.instances.push(registers);
             out.spheres.push(draw.sphere);
             let joins = out.batches.last().is_some_and(|b| {
                 b.material == material
