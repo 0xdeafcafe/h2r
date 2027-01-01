@@ -315,6 +315,26 @@ fn driven_like(vehicle: &str) -> &str {
     }
 }
 
+/// Puts the numbers of Halo 3's row in Halo 2's, by name.
+fn drive_by(row: &mut Record, source: &Struct, def: &StructDef) -> Result<()> {
+    for f in &def.fields {
+        let field = f.name.as_str();
+        if matches!(f.kind, defs::Kind::Unknown { .. } | defs::Kind::Pad { .. }) || matches!(field, "unit" | "style") {
+            continue;
+        }
+        let value = match source.get(field) {
+            // The rest of the flags are Halo 3's own.
+            Some(Value::Int(n)) if field == "vehicle_flags" => Val::Flags(*n as u32 & 1),
+            Some(Value::Int(n)) if (0..=6).contains(n) => Val::Enum(*n as u32),
+            Some(Value::Float(x)) if x.is_finite() => Val::Float(*x),
+            Some(Value::Floats(xs)) if xs.iter().all(|x| x.is_finite()) => Val::floats(xs),
+            _ => return Err(invalid(format!("missing or invalid vehicles.{field}"))),
+        };
+        set(row, field, value)?;
+    }
+    Ok(())
+}
+
 /// How each vehicle is driven: the source's rows, by name, each over the
 /// template's row for the vehicle most like it, whose style it keeps. An
 /// actor drives no vehicle that has no row, so a vehicle the map has not
@@ -348,21 +368,7 @@ fn driving<R: Read + Seek>(
         let name = leaf(&unit.path);
         let like = known.iter().find(|(own, _)| *own == driven_like(&name));
         let mut row = like.map_or_else(|| defs::default_record(def), |(_, row)| (*row).clone());
-        for f in &def.fields {
-            let field = f.name.as_str();
-            if matches!(f.kind, defs::Kind::Unknown { .. } | defs::Kind::Pad { .. }) || matches!(field, "unit" | "style") {
-                continue;
-            }
-            let value = match source.get(field) {
-                // The rest of the flags are Halo 3's own.
-                Some(Value::Int(n)) if field == "vehicle_flags" => Val::Int(*n & 1),
-                Some(Value::Int(n)) if (0..=6).contains(n) => Val::Int(*n),
-                Some(Value::Float(x)) if x.is_finite() => Val::Float(*x),
-                Some(Value::Floats(xs)) if xs.iter().all(|x| x.is_finite()) => Val::floats(xs),
-                _ => return Err(invalid(format!("missing or invalid vehicles.{field}"))),
-            };
-            set(&mut row, field, value)?;
-        }
+        drive_by(&mut row, source, def)?;
         link(&mut row, "unit", Some(unit))?;
         out.push(row);
     }

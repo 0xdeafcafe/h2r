@@ -490,12 +490,11 @@ fn every_number_a_vehicle_is_driven_by_has_its_place_in_halo_3s_row() {
     let def = h3_map::def::group(FourCc::new("char").unwrap()).unwrap();
     let src = read_root(&mut Memory(bytes), TagId::new(0, 1), 0, def).unwrap().root;
     let row = &block(&src, "vehicles").unwrap()[0];
-    for f in &Defs::builtin().group(CHAR).unwrap().child("vehicles").unwrap().fields {
-        let passed = matches!(f.kind, defs::Kind::Unknown { .. } | defs::Kind::Pad { .. });
-        assert!(passed || row.get(&f.name).is_some(), "{} has no source", f.name);
-    }
-    let float = |name: &str| match row.get(name) {
-        Some(Value::Float(x)) => *x,
+    let def = Defs::builtin().group(CHAR).unwrap().child("vehicles").unwrap();
+    let mut out = defs::default_record(def);
+    drive_by(&mut out, row, def).unwrap();
+    let float = |name: &str| match out.at(name) {
+        Some(Val::Float(x)) => *x,
         other => panic!("{name}: {other:?}"),
     };
     assert_eq!(float("ai_pathfinding_radius"), 1.);
@@ -503,5 +502,5 @@ fn every_number_a_vehicle_is_driven_by_has_its_place_in_halo_3s_row() {
     assert_eq!(float("ai_throttle_maximum"), 1.);
     assert_eq!(float("theoretical_maximum_speed"), 6.);
     assert_eq!(float("ai_allowable_aim_deviation_angle"), 0.349);
-    assert!(matches!(row.get("obstacle_ignore_size"), Some(Value::Int(3))));
+    assert_eq!(out.at("obstacle_ignore_size"), Some(&Val::Enum(3)));
 }
