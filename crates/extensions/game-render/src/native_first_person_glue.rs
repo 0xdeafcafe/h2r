@@ -423,7 +423,12 @@ impl Host for Glue {
                     names.push(DrawName { model: instance.model, key: part.key, layer: 3, pass: 0 });
                 }
             }
-            let lit = lit.as_mut().expect("one_frame: first-person geometry unavailable");
+            // Nothing is made before the first model has loaded, which on a
+            // busy machine is frames after the view first asks for it.
+            let Some(lit) = lit.as_mut() else {
+                skipped(Skipped::StaleSet);
+                return 0;
+            };
             let mut layer_names = Vec::new();
             // Layer 3's parts draw after layer 1 and before the later
             // layers: the `c[18]` row a part's pass writes is what a later
