@@ -256,10 +256,10 @@ fn a_function_is_put_in_from_the_search_with_the_keys_alone() {
         press(h, app, HELPER);
         press(h, app, "pane-scripts-help>Functions");
         press(h, app, "pane-scripts-builtins>##builtins-find");
-        h.step(app, &Step::Type("invented_".into())).unwrap();
+        h.step(app, &Step::Type("invented_s".into())).unwrap();
         frames(h, app, 2);
-        // By name: all, select, spawn, watch.
-        for key in [Key::DownArrow, Key::DownArrow, Key::DownArrow, Key::UpArrow, Key::Enter] {
+        // By name: select, spawn.
+        for key in [Key::DownArrow, Key::DownArrow, Key::UpArrow, Key::Enter] {
             h.step(app, &Step::Key(key, 1)).unwrap();
             frames(h, app, 2);
         }
