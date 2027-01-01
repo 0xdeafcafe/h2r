@@ -75,7 +75,7 @@ pub(crate) fn of(class: &str, path: &str) -> Option<Mark> {
 }
 
 /// [`of`] the tag at `address` (`tag:weap:path`, or `weap:path`), for a list:
-/// a weapon with no picture keeps the place, so that the names line up.
+/// one with no picture keeps the place, so that the names line up.
 pub(crate) fn at(address: &str) -> Option<Mark> {
     let (class, path) = address.strip_prefix("tag:").unwrap_or(address).split_once(':')?;
     listed(class, path.split(['@', '#']).next().unwrap_or(path))
@@ -83,7 +83,7 @@ pub(crate) fn at(address: &str) -> Option<Mark> {
 
 /// [`at`], by class and path.
 pub(crate) fn listed(class: &str, path: &str) -> Option<Mark> {
-    of(class, path).or((class == "weap").then_some(Mark::Icon))
+    of(class, path).or(CLASSES.contains(&class).then_some(Mark::Icon))
 }
 
 /// Whether what is at `address` may have a picture.
