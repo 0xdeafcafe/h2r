@@ -76,6 +76,7 @@ fn a_permutation_is_its_chunks_joined_and_a_chunk_past_the_resource_is_refused()
         gain: 0,
         sample_size: 0,
         chunks: vec![chunk(10, 3), chunk(50, 2)],
+        mouth: Default::default(),
     };
     assert_eq!(
         sound().permutation_bytes(&resource, &p).unwrap(),

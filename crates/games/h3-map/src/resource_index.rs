@@ -424,6 +424,7 @@ mod tests {
                         buffer_start: 0,
                         buffer_end: 1,
                     }],
+                    mouth: Default::default(),
                 }],
             }],
         };

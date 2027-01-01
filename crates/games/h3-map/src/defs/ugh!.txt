@@ -54,3 +54,6 @@ group ugh! 0xb8 sound_cache_file_gestalt
     0x8 i32 cache_index
     0xc i32 xma_buffer_start
     0x10 i32 xma_buffer_end
+  0xac block extra_infos 0xc
+    0x0 u32 section_count
+    0x4 u32 section_address

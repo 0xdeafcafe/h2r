@@ -41,6 +41,7 @@ pub mod level_info;
 pub mod locale;
 mod map;
 pub mod material;
+pub mod mouth;
 pub mod resource;
 pub mod resource_index;
 pub mod shader;

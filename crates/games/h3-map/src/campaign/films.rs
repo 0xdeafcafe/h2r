@@ -65,6 +65,10 @@ pub struct Attachment {
 pub struct Speech {
     pub sound: Option<TagId>,
     pub scale: f32,
+    /// The tick of the shot it starts at.
+    pub frame: usize,
+    /// Who says it: an actor of the scene, by [`Actor::name`].
+    pub speaker: String,
     /// The name of its words, in the mission's subtitles.
     pub subtitle: String,
 }
@@ -177,6 +181,8 @@ impl Shot {
         let speech = rows(row, "dialogue").iter().map(|s| Speech {
             sound: tag(s, "sound"),
             scale: s.float("scale").filter(|v| v.is_finite()).unwrap_or(1.0),
+            frame: s.int("frame").and_then(|f| usize::try_from(f).ok()).unwrap_or(0),
+            speaker: string(s, "speaker", named),
             subtitle: string(s, "subtitle", named),
         });
         let music = rows(row, "music").iter().map(|m| Music {
@@ -356,7 +362,9 @@ mod tests {
         m.floats(FRAMES, &[1.0, 2.0, 3.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0]);
         m.floats(FRAMES + 0x44 + 0x24, &[60.0]);
         m.tag(SPEECH, "snd!", 0x12);
+        m.words(SPEECH + 0x10, &[4]);
         m.floats(SPEECH + 0x14, &[0.5]);
+        m.words(SPEECH + 0x18, &[14]);
         m.words(SPEECH + 0x20, &[9]);
         m.words(MUSIC, &[1]);
         m.tag(MUSIC + 4, "lsnd", 0x13);
@@ -411,6 +419,8 @@ mod tests {
             [Speech {
                 sound: Some(TagId(0x12)),
                 scale: 0.5,
+                frame: 4,
+                speaker: "name 14".into(),
                 subtitle: "name 9".into()
             }]
         );

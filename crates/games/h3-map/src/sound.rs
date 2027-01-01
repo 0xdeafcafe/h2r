@@ -9,6 +9,7 @@
 //! | `ugh!` pitch range (`0xc`) | name `+0`, parameters `+2`, `u32` `+8`: first permutation (bits 0-19), count (20-25), required count (26-31) |
 //! | `ugh!` permutation (`0x10`) | name `+0`, skip fraction `+2`, sample size `+4`, first chunk `+8`, chunk count `+0xc`, gain `+0xe` |
 //! | `ugh!` chunk (`0x14`) | offset `+0` in the resource, `u32` `+4`: size (bits 0-23) and flags (24-31), XMA buffer start `+0xc` and end `+0x10` (samples) |
+//! | `ugh!` extra info (`0xc`) | count and address of the section its takes' mouths are in ([`crate::mouth`]); the `snd!` names it at `+0x12`, a permutation its take at `+0xf` |
 //! | resource | the `snd!`'s zone resource; its segment's bytes, primary then secondary part ([`MapSet::segment_bytes`]) |
 //!
 //! Layouts from Assembly's Halo 3 sound layouts and plugins (the owner's own
@@ -19,12 +20,15 @@
 
 use std::io::{Read, Seek};
 
+use crate::mouth::{self, Mouth};
 use crate::resource::{MapSet, Play, ResourceEntry, Segment, Zone};
 use crate::tag::{Struct, Tag, Value};
 use crate::{Error, FourCc, H3Map, Result, TagId};
 
 /// Codec compression: XMA2.
 pub const XMA2: u8 = 7;
+/// The `snd!` flag of a line that leaves the mouth alone.
+const NO_LIPS: i64 = 1 << 9;
 
 /// The 3-byte codec entry a sound names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +93,9 @@ pub struct Permutation {
     pub sample_size: u32,
     /// Its chunks, in order; joined they are one XMA2 stream.
     pub chunks: Vec<Chunk>,
+    /// What it does to the speaker's mouth, once [`Gestalt::voice`] has read
+    /// it: nothing, for a sound nobody says.
+    pub mouth: Mouth,
 }
 
 /// One pitch range.
@@ -324,6 +331,7 @@ impl Gestalt {
                     gain: int(p, "encoded_gain")? as i8,
                     sample_size: int(p, "sample_size")? as u32,
                     chunks: list,
+                    mouth: Mouth::default(),
                 });
             }
             ranges.push(PitchRange {
@@ -344,6 +352,50 @@ impl Gestalt {
             resource: int(s, "zone_asset_datum")? as u32,
             ranges,
         })
+    }
+
+    /// Gives each take of `sound`, read from `snd`, its mouth. They are read
+    /// apart from the rest: only who stores or films a line wants them.
+    pub fn voice<R: Read + Seek>(
+        &self,
+        map: &mut H3Map<R>,
+        snd: &Tag,
+        sound: &mut Sound,
+    ) -> Result<()> {
+        let g = &self.tag.root;
+        let s = &snd.root;
+        let info = int(s, "extra_info_index")?;
+        if info < 0 || int(s, "flags")? & NO_LIPS != 0 {
+            return Ok(());
+        }
+        let info = element(block(g, "extra_infos")?, info, "extra info")?;
+        if int(info, "section_count")? == 0 {
+            return Ok(());
+        }
+        let mouths = mouth::read(map, int(info, "section_address")? as u32)?;
+        let first = int(s, "first_pitch_range_index")?;
+        for (r, range) in (first..).zip(&mut sound.ranges) {
+            let row = element(block(g, "pitch_ranges")?, r, "pitch range")?;
+            let word = int(row, "encoded_first_permutation_and_counts")? as u32;
+            let (p0, ..) = split_pitch_range_word(word);
+            for (p, take) in (i64::from(p0)..).zip(&mut range.permutations) {
+                let row = element(block(g, "permutations")?, p, "permutation")?;
+                let at = int(row, "encoded_permutation_info_index")?;
+                let own = usize::try_from(at).ok().and_then(|at| mouths.get(at));
+                take.mouth = own.cloned().unwrap_or_default();
+            }
+        }
+        Ok(())
+    }
+
+    /// The mouth of the sound `id`: its first take's that has one.
+    pub fn mouth<R: Read + Seek>(&self, map: &mut H3Map<R>, id: TagId) -> Result<Option<Mouth>> {
+        let name = map.tag_name(id).unwrap_or_default().to_owned();
+        let tag = map.read_typed(id)?;
+        let mut sound = self.sound(map, &tag, &name)?;
+        self.voice(map, &tag, &mut sound)?;
+        let takes = sound.ranges.into_iter().flat_map(|r| r.permutations);
+        Ok(takes.map(|p| p.mouth).find(|m| !m.is_empty()))
     }
 }
 

@@ -33,7 +33,7 @@ fn key(group: &[u8; 4], path: &str) -> TagKey {
 fn films() -> Films {
     let camera = Camera { field_of_view: 60.0, ..Camera::default() };
     let shot = Shot { cameras: vec![camera; 2], ..Shot::default() };
-    let line = Speech { sound: Some(TagId(7)), scale: 1.0, subtitle: String::new() };
+    let line = Speech { sound: Some(TagId(7)), scale: 1.0, ..Speech::default() };
     let first = Shot { speech: vec![line], ..shot.clone() };
     let actor = |name: &str| Actor { name: name.into(), ..Actor::default() };
     let scene = Scene {
