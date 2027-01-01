@@ -129,7 +129,8 @@ It links two floors through a doorway
 in a long wall too (`nav::NavMesh::add_doorways`): their shared side is judged at
 its middle otherwise, which is wall. And where two grounds have no other way
 between them and a full jump crosses the gap, it jumps (`nav::NavMesh::add_hops`):
-Sierra 117 opens at a fallen log. A multiplayer map's mesh has none of these, so
+Sierra 117 opens at a fallen log. A patch of ground that leads nowhere is left
+for the ground beside it (`nav::NavMesh::add_exits`). A multiplayer map's mesh has none of these, so
 `autonav::fingerprint` mixes their version (`CAMPAIGN_LINKS`) into a
 campaign's alone.
 

@@ -119,7 +119,7 @@ pub fn fingerprint(header: &[u8]) -> u64 {
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     // A campaign's mesh has links a match's has not (`NavMesh::add_doorways`,
-    // `add_falls`, `add_hops`):
+    // `add_falls`, `add_hops`, `add_exits`):
     // its own version, so a change to them builds no multiplayer map again.
     let campaign = header.get(0x140..0x144) == Some(&[0; 4][..]) && header.starts_with(b"daeh");
     if campaign { h ^ CAMPAIGN_LINKS } else { h }
@@ -127,7 +127,7 @@ pub fn fingerprint(header: &[u8]) -> u64 {
 
 /// The version of the links a campaign's mesh adds. **Change it whenever
 /// those change.**
-const CAMPAIGN_LINKS: u64 = 2;
+const CAMPAIGN_LINKS: u64 = 3;
 
 /// What the build needs from a map's cache header.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -355,6 +355,7 @@ fn build_map_with<R: Read + Seek>(
             data.nav.add_doorways(&data.walls);
             data.nav.add_falls(&data.walls, threads);
             data.nav.add_hops(&data.walls);
+            data.nav.add_exits();
         }
         link_and_mark(&mut data, &placements, &starts, &pads);
         data.places = crate::places::Places::build_with(&data.nav, &data.walls, &starts, threads);

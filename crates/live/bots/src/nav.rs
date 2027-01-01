@@ -259,9 +259,14 @@ pub(crate) fn stands_on(walls: &Walls, poly: &Poly) -> bool {
 /// world units ([`NavMesh::add_falls`]).
 const FALL: f32 = 8.0;
 const SLIDE: f32 = 6.0;
+/// The most polygons of a patch of ground that leads nowhere
+/// ([`NavMesh::add_exits`]).
+const PATCH: usize = 32;
 /// How far out a hop lands, in fifths of a unit, and the lift of its arc: a
 /// little under the whole of a standing jump ([`JUMP_APEX`]).
 const HOP_STEPS: usize = 12;
+/// The highest ledge a hop reaches.
+const HOP_UP: f32 = 0.9;
 const HOP_LIFT: f32 = 3.6;
 const JUMP_STEPS: usize = 12;
 const FLAT_JUMP_RISE: f32 = 0.36;
@@ -1097,6 +1102,50 @@ impl NavMesh {
         added
     }
 
+    /// Links each patch of ground that leads nowhere with the ground it has a
+    /// side in common with, one way: a body that got onto it, over a stone or
+    /// by a fall, walks off it again. Returns how many it added.
+    pub(crate) fn add_exits(&mut self) -> usize {
+        let part = self.parts();
+        let mut leads: FxHashSet<u32> = FxHashSet::default();
+        for e in &self.edges {
+            if part[e.from as usize] != part[e.to as usize] {
+                leads.insert(part[e.from as usize]);
+            }
+        }
+        let mut size: FxHashMap<u32, usize> = FxHashMap::default();
+        for &p in &part {
+            *size.entry(p).or_default() += 1;
+        }
+        let patch = |i: u32| {
+            let p = part[i as usize];
+            size[&p] <= PATCH && !leads.contains(&p)
+        };
+        let mut sides: FxHashMap<_, u32> = FxHashMap::default();
+        let mut found = Vec::new();
+        for (i, poly) in self.polys.iter().enumerate() {
+            let i = i as u32;
+            let n = poly.verts.len();
+            for k in 0..n {
+                let (a, b) = (poly.verts[k], poly.verts[(k + 1) % n]);
+                let Some(other) = sides.insert(pair(key(a), key(b)), i) else { continue };
+                if part[other as usize] == part[i as usize] {
+                    continue;
+                }
+                for (from, to) in [(i, other), (other, i)] {
+                    if patch(from) {
+                        found.push(Edge { from, to, a, b, kind: Kind::Walk });
+                    }
+                }
+            }
+        }
+        let added = found.len();
+        let mut edges = std::mem::take(&mut self.edges);
+        edges.extend(found);
+        self.set_edges(edges);
+        added
+    }
+
     /// The jump out over the side `a`-`b` of `from` to the nearest ground of
     /// another part.
     fn hop(&self, from: u32, a: V3, b: V3, part: &[u32], walls: &Walls) -> Option<Edge> {
@@ -1106,10 +1155,9 @@ impl NavMesh {
         if !standing_clear(walls, takeoff) {
             return None;
         }
-        let up = Build::default().max_jump_up;
         for step in 2..=HOP_STEPS {
             let p = add(m, scale(out, 0.2 * step as f32));
-            let Some((to, z)) = self.below(p, m[2] + up, from) else { continue };
+            let Some((to, z)) = self.below(p, m[2] + HOP_UP, from) else { continue };
             if part[to as usize] == part[from as usize] || m[2] - z > FALL {
                 return None;
             }

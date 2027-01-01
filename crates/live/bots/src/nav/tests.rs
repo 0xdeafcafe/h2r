@@ -396,6 +396,22 @@ fn a_campaign_s_mesh_jumps_a_gap_that_is_the_only_way_on() {
 }
 
 #[test]
+fn a_campaign_s_mesh_leads_off_a_patch_nothing_else_leads_off() {
+    let floor = |x: f32| Poly::new(vec![[x, 0.0, 0.0], [x + 2.0, 0.0, 0.0], [x + 2.0, 2.0, 0.0], [x, 2.0, 0.0]]);
+    let mut m = NavMesh::with_polys((0..40).map(|i| floor(2.0 * i as f32)).collect());
+    let side = |i: u32| ([2.0 * i as f32 + 2.0, 0.0, 0.0], [2.0 * i as f32 + 2.0, 2.0, 0.0]);
+    let walk = |from: u32, to: u32| {
+        let (a, b) = side(from.min(to));
+        Edge { from, to, a, b, kind: Kind::Walk }
+    };
+    // All of it is one floor but the first, which nothing links.
+    m.set_edges((1..39).flat_map(|i| [walk(i, i + 1), walk(i + 1, i)]).collect());
+    assert_eq!(m.add_exits(), 1);
+    assert_eq!((kinds(&m, 0, 1), kinds(&m, 1, 0)), (vec![Kind::Walk], vec![]));
+    assert_eq!(m.add_exits(), 0);
+}
+
+#[test]
 fn a_campaign_s_mesh_goes_through_a_doorway_off_the_middle_of_a_wall() {
     let floor = |x: f32| Poly::new(vec![[x, 0.0, 0.0], [x + 2.0, 0.0, 0.0], [x + 2.0, 6.0, 0.0], [x, 6.0, 0.0]]);
     let wall = |from: f32, to: f32| [[2.0, from, -1.0], [2.0, to, -1.0], [2.0, to, 2.0], [2.0, from, 2.0]];
