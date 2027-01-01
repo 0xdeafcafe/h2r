@@ -2099,7 +2099,7 @@ mod tests {
         let mut f = Fake::default();
         f.hulls = Some(valley());
         let pill = Pill::upright([0.0; 3], 1.5, RADIUS);
-        let moved = block_on(slide(&mut f, &pill, [0.5, 1.0, -0.2]));
+        let moved = block_on(slide(&mut f, &pill, [0.05, 1.0, -0.5]));
         let went = sub(moved.pill.bottom, pill.bottom);
         near(went[0], 0.0, 1e-2);
         near(went[1], 1.0, 1e-2);
