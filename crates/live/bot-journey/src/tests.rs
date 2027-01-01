@@ -436,3 +436,12 @@ fn it_stays_out_of_a_place_that_kills() {
     j.step(&s, &ground);
     assert_ne!(after(&j).as_deref(), Some("pit"));
 }
+
+#[test]
+fn it_steps_back_from_a_door_it_stands_against() {
+    let door = [0.0; 3];
+    assert!(!bars(door, [-0.2, 0.1, 0.0], [-1.0, 0.0, 0.0]), "the ground behind it");
+    assert!(bars(door, [-0.2, 0.1, 0.0], [1.0, 0.0, 0.0]), "the ground past the door");
+    assert!(bars(door, [-9.0, 0.0, 0.0], [-1.0, 0.0, 0.0]), "a door it is not at");
+    assert!(!bars(door, [-9.0, 0.0, 0.0], [-2.0, 0.0, 0.0]), "ground short of the door");
+}

@@ -50,6 +50,8 @@ const PRESS: f32 = 1.6;
 const HOLD: u32 = 45;
 /// Ground this near a shut door that stopped it can't be crossed.
 const THRESHOLD: f32 = 1.5;
+/// This near a door it stands against it.
+const AGAINST: f32 = 2.5;
 /// A door this near stands in the way.
 const DOORWAY: f32 = 5.0;
 /// A floor under it that moves this far away at most carries it.
@@ -262,6 +264,15 @@ fn across(a: Vec3, b: Vec3) -> f32 {
 
 fn apart(a: Vec3, b: Vec3) -> f32 {
     across(a, b).hypot(a[2] - b[2])
+}
+
+/// Whether a shut door at `door` holds a body at `at` from the ground at
+/// `cell`. One that stands against the door can step back from it.
+fn bars(door: Vec3, at: Vec3, cell: Vec3) -> bool {
+    let back = |p: Vec3| [p[0] - door[0], p[1] - door[1]];
+    let (me, it) = (back(at), back(cell));
+    let same_side = me[0] * it[0] + me[1] * it[1] > 0.0;
+    apart(cell, door) <= THRESHOLD && !(apart(at, door) <= AGAINST && same_side)
 }
 
 /// The nearest of `things` to `at`.
@@ -609,9 +620,7 @@ impl Journey {
             .collect();
         let reach = Reach::from(ground, s.at, &|c| {
             self.walls.contains(&c)
-                || barred
-                    .iter()
-                    .any(|&d| apart(ground.middle(c), d) <= THRESHOLD)
+                || barred.iter().any(|&d| bars(d, s.at, ground.middle(c)))
         });
         let mut best: Option<(f32, Kind, String, Vec3, Vec3, bool)> = None;
         // `worth` against the way there. A place the level names is worth
