@@ -2147,6 +2147,7 @@ fn object_step<R: Read + Seek>(
         .chain(library.into_iter().map(|o| (o, false, false)));
     let (globals, sounds, particles) = (inputs.globals, inputs.sounds, inputs.particles);
     let mut layouts = h3_convert::objects::ModelLayouts::default();
+    let of_play = crate::h3_store_props::of_play(set);
     // The same ordered queue as the Halo 1 export. Only the writer can
     // select a shared model's first layout or commit a store variant.
     let Ok(()) = h1_import::workers::ordered_init(
@@ -2169,24 +2170,25 @@ fn object_step<R: Read + Seek>(
             };
             let result = done.and_then(|(c, bound)| {
                 for t in &c.tags {
-                    let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
-                    let bytes = tags::repo::format::encode(&built.tag);
-                    if let Some(had) = out.written.get(&t.key) {
+                    let mut built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+                    crate::h3_store_props::own_names(&mut built, &of_play);
+                    let (key, bytes) = (built.tag.key.clone(), tags::repo::format::encode(&built.tag));
+                    if let Some(had) = out.written.get(&key) {
                         if *had != bytes {
                             if !bound.is_empty() {
-                                return Err(format!("{}: conflicting attached sky model", t.key));
+                                return Err(format!("{key}: conflicting attached sky model"));
                             }
                             out.losses.push((
-                                t.key.clone(),
+                                key,
                                 "converted two ways (by two objects); the first is kept".into(),
                             ));
                         }
                         continue;
                     }
-                    let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+                    let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{key}: {e}"))?;
                     step.objects.add(&put);
-                    note_variant(variants, &t.key, &put);
-                    out.written.insert(t.key.clone(), bytes);
+                    note_variant(variants, &key, &put);
+                    out.written.insert(key, bytes);
                 }
                 out.bound_sky_scenery.extend(bound);
                 let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());

@@ -203,6 +203,10 @@ Hull faces wind counter-clockwise seen from outside. A polyhedron's convex radiu
 | No solid shape left | the `coll`, named |
 | List or polyhedron runs that do not add up to their blocks | the `phmo`, named |
 
+### Props of vehicles
+
+Halo 3's scenery Warthog and the Warthog that is driven name one `hlmt`. Here the two convert differently: a prop's model names no physics model, and its collision carries the solid shapes. `h3_store_props` therefore stores the prop's `hlmt`, `coll` and `phmo` as `<path>_as_prop` wherever the map has a vehicle, weapon, piece of equipment, biped or projectile of the same model. The render model and animations are shared.
+
 ### The sky
 
 A static scenery placement attached to a sky follows its parent marker in the sky’s camera-relative model. The importer resolves the child connection frame and joins its materials and sections before writing the strip model. It removes the matching standalone placement only after storing that sky successfully.

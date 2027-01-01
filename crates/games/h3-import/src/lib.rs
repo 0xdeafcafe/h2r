@@ -45,5 +45,6 @@ pub mod h3_store_losses;
 pub mod h3_store_packs;
 pub mod h3_store_parts;
 mod h3_store_plants;
+mod h3_store_props;
 mod h3_store_memo;
 pub mod h3_store_strings;
