@@ -340,7 +340,7 @@ pub fn write_titles<R: Read + Seek>(
         // campaign has its own, in its own title font. The level's HUD is a
         // multiplayer one, which has no place for a title that names none.
         for (i, edge) in TITLE_PLACE.into_iter().enumerate() {
-            b.put_u16(4 + 2 * i as u32, edge);
+            b.put_u16(4 + 2 * i, edge);
         }
         b.put_u16(0xc, int(t, "horizontal_justification").clamp(0, 2) as u16).put_u16(0xe, 9).put_u32(0x10, 0x00ff_ffff);
         for (at, field) in [(0x18, "fade_in_time"), (0x1c, "up_time"), (0x20, "fade_out_time")] {
