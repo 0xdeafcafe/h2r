@@ -721,3 +721,11 @@ fn the_campaign_goal_is_one_instruction() {
         assert!(ask(bad.clone()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_ramp_beside_a_moving_light_is_no_lift() {
+    assert!(journey::is_carried([0.0; 3], [0.0, 0.1, 0.4]), "a lift");
+    assert!(journey::is_carried([0.0; 3], [0.0, 0.0, -0.4]), "a lift going down");
+    assert!(!journey::is_carried([0.0; 3], [0.7, 0.0, 0.3]), "a ramp");
+    assert!(!journey::is_carried([0.0; 3], [0.0, 0.0, 0.02]), "standing");
+}

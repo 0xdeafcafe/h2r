@@ -93,6 +93,13 @@ impl Mesh<'_> {
     }
 }
 
+/// Whether a body that went from `from` to `to` was lifted there: it went up
+/// or down further than along. Stairs and ramps take it along as well.
+pub(super) fn is_carried(from: Vec3, to: Vec3) -> bool {
+    let up = (to[2] - from[2]).abs();
+    up > RISES && up > (to[0] - from[0]).hypot(to[1] - from[1])
+}
+
 /// The parts of the level that don't move.
 #[derive(Default)]
 struct Places {
@@ -112,9 +119,9 @@ pub(super) struct Play {
     places: Option<Places>,
     sight: Sight,
     looked: Option<u32>,
-    /// Each device's position, and the player's height, at the last look.
+    /// Each device's position, and where the player stood, at the last look.
     devices: HashMap<u32, f32>,
-    height: f32,
+    stood_at: Vec3,
     /// The ground inside each trigger volume a script has waited at.
     spots: HashMap<u16, Vec<Vec3>>,
     /// The markers the scripts turned on, and the call read up to.
@@ -139,7 +146,7 @@ impl Play {
             sight: Sight::default(),
             looked: None,
             devices: HashMap::new(),
-            height: 0.0,
+            stood_at: [0.0; 3],
             spots: HashMap::new(),
             markers: Vec::new(),
             calls: 0,
@@ -245,8 +252,8 @@ impl Play {
         self.sight.bsp = i32::from(m.u16(BSP_INDEX).map_err(fault)? as i16);
         let policy = engine::game_seam::save::read(m, &Default::default()).map_err(fault)?;
         self.sight.last_save = (policy.last_save != u32::MAX).then_some(policy.last_save);
-        let rose = (self.sight.at[2] - self.height).abs() > RISES;
-        self.height = self.sight.at[2];
+        let rose = is_carried(self.stood_at, self.sight.at);
+        self.stood_at = self.sight.at;
         self.devices(m).map_err(fault)?;
         self.sight.climbing = rose && self.sight.doors.iter().any(|d| d.moving);
 
