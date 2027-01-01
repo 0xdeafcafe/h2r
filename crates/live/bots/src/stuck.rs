@@ -26,7 +26,9 @@
 //!
 //! A way that is low needs none of those but a bent back. Where a new way
 //! gets no further than the last, it crawls a window ([`Level::Duck`]), and
-//! goes on crawling while that leads on, until it is [`DUCK_FAR`] along.
+//! goes on crawling while that leads on, until it is [`DUCK_FAR`] along. The
+//! way after that is tried with the jumps again: crawling and jumping take
+//! turns on one spot.
 //!
 //! Off the walking map none of that may move it: [`trap`] hops out.
 
@@ -245,7 +247,7 @@ impl Stuck {
                 (Level::Moving, Some((last, when))) if tick.wrapping_sub(when) < RELAPSE_TICKS => {
                     last.next()
                 }
-                (Level::Moving, _) if self.here > 0 => Level::Duck,
+                (Level::Moving, _) if self.here % 2 == 1 => Level::Duck,
                 (l, _) => l.next(),
             };
             self.since = tick;

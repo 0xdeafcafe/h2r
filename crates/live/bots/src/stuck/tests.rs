@@ -339,3 +339,19 @@ fn a_new_way_that_frees_it_keeps_the_goal() {
     assert!(!s.blocked(GOAL, 4 * WINDOW + 200));
     assert_eq!(s.level, Level::Moving);
 }
+
+#[test]
+fn crawling_and_jumping_take_turns_on_one_spot() {
+    let mut s = Stuck::new();
+    let all = stay(&mut s, [0.0; 3], 0, 4 * PEN_TICKS);
+    let repaths: Vec<u32> = all.iter().filter(|(_, u)| u.repath).map(|(t, _)| *t).collect();
+    let jumps = |from: u32, to: u32| all.iter().any(|(t, u)| (from..to).contains(t) && u.jump);
+    let crawls = |from: u32, to: u32| {
+        let held = all.iter().filter(|(t, u)| (from..to).contains(t) && u.crouch && !u.jump).count();
+        held as u32 >= WINDOW - 1
+    };
+    assert!(repaths.len() >= 3, "{repaths:?}");
+    assert!(jumps(0, repaths[0]));
+    assert!(crawls(repaths[0], repaths[1]) && !jumps(repaths[0], repaths[1]), "{repaths:?}");
+    assert!(jumps(repaths[1], repaths[2]), "{repaths:?}");
+}
