@@ -55,6 +55,11 @@ pub const BLACKLIST_TICKS: u32 = 300;
 pub const BLACKLIST_RADIUS: f32 = 0.75;
 /// The most points kept; the oldest goes first.
 pub const BLACKLIST_MAX: usize = 16;
+/// A point that is blacklisted again after it was forgotten is avoided twice
+/// as long as the time before, this many times over at most (to 160 s).
+pub const AGAIN_MAX: u32 = 4;
+/// A point with no trouble for this long is new again (5 min).
+pub const TROUBLE_TICKS: u32 = 9000;
 /// Stuck again this soon after getting free picks up the escalation
 /// where it left off.
 pub const RELAPSE_TICKS: u32 = 90;
@@ -123,6 +128,9 @@ pub struct Stuck {
     side: f32,
     /// Points to keep away from, and the tick each expires.
     blacklist: Vec<(Vec3, u32)>,
+    /// Points it came back to and was stuck at again: the tick of the last
+    /// time, and how often.
+    trouble: Vec<(Vec3, u32, u32)>,
     /// The level it last got free at, and when: stuck again within
     /// [`RELAPSE_TICKS`] carries on from there.
     relapse: Option<(Level, u32)>,
@@ -182,7 +190,25 @@ impl Stuck {
         if self.blacklist.len() >= BLACKLIST_MAX {
             self.blacklist.remove(0);
         }
-        self.blacklist.push((p, tick.wrapping_add(BLACKLIST_TICKS)));
+        let times = self.again(p, tick);
+        self.blacklist.push((p, tick.wrapping_add(BLACKLIST_TICKS << times)));
+    }
+
+    /// Notes trouble at `p`: how often it came back there for more.
+    fn again(&mut self, p: Vec3, tick: u32) -> u32 {
+        self.trouble.retain(|&(_, last, _)| tick.wrapping_sub(last) < TROUBLE_TICKS);
+        if let Some((_, last, times)) = self.trouble.iter_mut().find(|t| dist_xy(t.0, p) < BLACKLIST_RADIUS) {
+            if tick.wrapping_sub(*last) >= BLACKLIST_TICKS {
+                *times = (*times + 1).min(AGAIN_MAX);
+                *last = tick;
+            }
+            return *times;
+        }
+        if self.trouble.len() >= BLACKLIST_MAX {
+            self.trouble.remove(0);
+        }
+        self.trouble.push((p, tick, 0));
+        0
     }
 
     /// Where the bot is going in the end, as the last [`Stuck::step`] was

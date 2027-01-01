@@ -355,3 +355,21 @@ fn crawling_and_jumping_take_turns_on_one_spot() {
     assert!(crawls(repaths[0], repaths[1]) && !jumps(repaths[0], repaths[1]), "{repaths:?}");
     assert!(jumps(repaths[1], repaths[2]), "{repaths:?}");
 }
+
+#[test]
+fn a_point_it_comes_back_to_for_more_is_avoided_for_longer() {
+    let p = [1.0, 1.0, 0.0];
+    let mut s = Stuck::new();
+    let mut lasts = |tick: u32| {
+        s.blacklist(p, tick);
+        (1..).map(|n| n * BLACKLIST_TICKS).find(|t| !s.blocked(p, tick + t)).unwrap() / BLACKLIST_TICKS
+    };
+    assert_eq!(lasts(1000), 1);
+    assert_eq!(lasts(1010), 1, "the same trouble");
+    assert_eq!(lasts(1400), 2);
+    assert_eq!(lasts(2100), 4);
+    assert_eq!(lasts(3400), 8);
+    assert_eq!(lasts(6000), 16);
+    assert_eq!(lasts(11_000), 16, "and no longer");
+    assert_eq!(lasts(11_000 + 2 * TROUBLE_TICKS), 1, "all is forgotten");
+}
