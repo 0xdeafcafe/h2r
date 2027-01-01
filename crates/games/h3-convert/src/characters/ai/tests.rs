@@ -71,7 +71,12 @@ fn properties_translate_the_source_offsets_and_leave_empty_blocks_inherited() {
             .unwrap()
             .is_empty()
     );
-    let bad = source(20, f32::NAN);
+    // The three pure forms are of the Flood, and no type past them is known.
+    for form in 20..=22 {
+        let general = properties(&source(form, 1.0), h2.child("general").unwrap(), "general", None, &mut lost).unwrap();
+        assert_eq!(general[0].at("actor_type"), Some(&Val::Int(9)));
+    }
+    let bad = source(23, f32::NAN);
     for field in ["general", "vitality"] {
         assert!(properties(&bad, h2.child(field).unwrap(), field, None, &mut lost).is_err());
     }
