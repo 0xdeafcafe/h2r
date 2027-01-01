@@ -73,7 +73,8 @@ impl Dice {
 
 /// A scene of fine ground about a sweep: what it is asked and what it says.
 fn scene(m: &mut Flat, dice: &mut Dice) {
-    let middle = dice.v([1.0, 40.0, 900.0][dice.of(3) as usize]);
+    let out = [1.0, 40.0, 900.0][dice.of(3) as usize];
+    let middle = dice.v(out);
     let near = |dice: &mut Dice, far: f32| {
         let by = dice.v(far);
         [middle[0] + by[0], middle[1] + by[1], middle[2] + by[2]]
