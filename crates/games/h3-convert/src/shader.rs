@@ -144,9 +144,25 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[(
 pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (variant, health, stowed, engine_power, ...): drawn at the function's value 0";
 pub const COLOUR_LOSS_KIND: &str = "colour functions that are not a transition, a periodic wave or a multi-spline (linear keys, splines, exponents), or a transition over time: drawn at their first values";
 
+/// A texture's `external_texture_mode` (`postprocess[0].textures`) when its
+/// image is the texture camera's picture, and not the bitmap it names.
+pub const TEXTURE_CAMERA: i64 = 1;
+/// The same for the picture through a scope: every material of it is a
+/// scope's or a sight's, and nearly all have `calculate_z_camera` in their
+/// `shader_flags`.
+pub const SCOPE_CAMERA: i64 = 2;
+/// What a material keeps of a picture the renderer doesn't give it: the
+/// bitmap it names for when there is none.
+pub const SCOPE_LOSS: &str = "the picture through a scope: the bitmap the material names is drawn";
+pub const SCREEN_LOSS: &str = "the texture camera's picture in a map that is neither base_map nor self_illum_map (a visor's reflection): the bitmap the material names is used";
+pub const TARGET_LOSS: &str = "a picture from a render target with no name: the bitmap the material names is drawn";
+/// The maps that can be the texture camera's picture, in the order of
+/// [`Halo3Shader::screens`].
+pub const SCREEN_MAPS: [&str; 2] = ["base_map", "self_illum_map"];
+
 /// What a material's own values draw as a simpler thing, on top of its
 /// picks' [`approximations`]: the colour functions [`colour_fn`] could not
-/// read.
+/// read, and the pictures of render targets it has no map for.
 pub fn value_approximations(params: &Params) -> Vec<&'static str> {
     let mut out = Vec::new();
     if params.colour_lost.iter().any(|(_, l)| *l == ColourLost::Input) {
@@ -154,6 +170,17 @@ pub fn value_approximations(params: &Params) -> Vec<&'static str> {
     }
     if params.colour_lost.iter().any(|(_, l)| *l == ColourLost::Kind) {
         out.push(COLOUR_LOSS_KIND);
+    }
+    for (name, mode) in &params.targets {
+        let lost = match *mode {
+            TEXTURE_CAMERA if SCREEN_MAPS.contains(&name.as_str()) => continue,
+            TEXTURE_CAMERA => SCREEN_LOSS,
+            SCOPE_CAMERA => SCOPE_LOSS,
+            _ => TARGET_LOSS,
+        };
+        if !out.contains(&lost) {
+            out.push(lost);
+        }
     }
     out
 }
@@ -335,6 +362,9 @@ pub struct Params {
     /// The colour parameters whose function [`colour_fn`] could not read:
     /// the name and why. Each is drawn at its first value.
     pub colour_lost: Vec<(String, ColourLost)>,
+    /// The textures whose image is a render target's: the name, and its
+    /// `external_texture_mode` ([`TEXTURE_CAMERA`], [`SCOPE_CAMERA`]).
+    pub targets: Vec<(String, i64)>,
 }
 
 /// Why a colour function is drawn at a first value.
@@ -995,6 +1025,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     shader.overlay = Some(o);
                 }
             }
+            shader.screens = SCREEN_MAPS.map(|map| params.targets.iter().any(|(name, mode)| name == map && *mode == TEXTURE_CAMERA));
         }
         Family::Terrain => {
             // The albedo entry point scales by the tint's red alone
@@ -1266,6 +1297,9 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
             if o.int("type") == Some(7) {
                 params.frames.push((name.clone(), sid(m, o.int("input_name").unwrap_or(0))));
             }
+        }
+        if let Some(mode) = v.int("external_texture_mode").filter(|mode| *mode != 0) {
+            params.targets.push((name.clone(), mode));
         }
         let bitmap = v
             .tag_ref("bitmap_reference")

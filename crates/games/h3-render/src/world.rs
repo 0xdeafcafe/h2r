@@ -645,6 +645,16 @@ impl MapCache {
         }
     }
 
+    /// A picture that is no map of the level's, to be found under `key` until
+    /// it is taken back.
+    pub(crate) fn lend(&mut self, key: u64, picture: &wgpu::TextureView) {
+        self.entries.insert(key, Some((picture.clone(), Curve::Gamma2)));
+    }
+
+    pub(crate) fn take_back(&mut self, key: u64) {
+        self.entries.remove(&key);
+    }
+
     /// Map `key` as a cube texture (the pack stacks a cube's six faces down
     /// one texture), made through `map_image` the first time.
     fn cube(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: u64, map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>) -> Option<wgpu::TextureView> {

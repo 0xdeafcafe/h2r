@@ -30,6 +30,14 @@ const SCEN: FourCC = FourCC(*b"scen");
 const HLMT: FourCC = FourCC(*b"hlmt");
 /// Where the tags made for films are, under Halo 3's own prefix.
 const FOLDER: &str = r"films\";
+/// What the graph that moves the camera of a film's screens ends in.
+const SCREENS: &str = "@screens";
+/// Halo 3's texture camera, a bone that looks along its x and draws
+/// nothing. Only a mission that films a screen has it.
+const SCREEN_CAMERA: &str = r"objects\cinematics\texture_camera\texture_camera";
+const SCREEN_CAMERA_BONE: &str = "null_up";
+/// The flags of a bone that is the root of the model an object is drawn by.
+const ROOT_BONE: u8 = 5;
 /// The name a model's only look has.
 const DEFAULT: &str = "default";
 /// How far, in degrees, a lens may be from the straight line it is set to.
@@ -43,6 +51,12 @@ pub fn clip_name(scene: usize, shot: usize) -> String {
 /// What a film's cameras are stored as.
 pub fn camera_key(prefix: &str, film: &Film) -> TagKey {
     key(prefix, JMAD, &format!("{FOLDER}{}", film.path))
+}
+
+/// What the camera of a film's screens is stored as: its clips have the
+/// names of the shots' ([`clip_name`]).
+pub fn screens_key(prefix: &str, film: &Film) -> TagKey {
+    key(prefix, JMAD, &format!("{FOLDER}{}{SCREENS}", film.path))
 }
 
 /// A camera's turn as a rotation `[x, y, z, w]` that takes x to where it
@@ -80,10 +94,10 @@ fn turn(camera: &Camera) -> Option<[f32; 4]> {
     Some(q.map(|v| v * half))
 }
 
-/// A shot's camera, a key a tick, on the graph's one node.
-fn clip(shot: &Shot) -> Option<Clip> {
-    let mut turns: Vec<[f32; 4]> = shot.cameras.iter().map(turn).collect::<Option<_>>()?;
-    let moves: Vec<_> = shot.cameras.iter().map(|c| [c.position[0], c.position[1], c.position[2], 0.0]).collect();
+/// A camera, a key a tick, on the graph's one node.
+fn clip(cameras: &[Camera]) -> Option<Clip> {
+    let mut turns: Vec<[f32; 4]> = cameras.iter().map(turn).collect::<Option<_>>()?;
+    let moves: Vec<_> = cameras.iter().map(|c| [c.position[0], c.position[1], c.position[2], 0.0]).collect();
     if moves.is_empty() || moves.iter().flatten().any(|v| !v.is_finite()) {
         return None;
     }
@@ -99,19 +113,43 @@ fn clip(shot: &Shot) -> Option<Clip> {
         values: [vec![turns], vec![moves], Vec::new()],
         ..Stream::default()
     };
-    Some(Clip { frames: shot.cameras.len(), nodes: 1, animated_stream: Some(stream), ..Clip::default() })
+    Some(Clip { frames: cameras.len(), nodes: 1, animated_stream: Some(stream), ..Clip::default() })
 }
 
 /// The film's cameras as an animation graph of one node, a clip a shot, and
 /// what is not in it.
 pub fn cameras(film: &Film, prefix: &str) -> Result<(Out, Vec<String>)> {
+    clips(film, camera_key(prefix, film), ("camera", 1), |shot| &shot.cameras)
+}
+
+/// The camera of a film's screens, as a graph [`screen_camera`] plays.
+/// `None` for a film that has none on.
+pub fn screens(film: &Film, prefix: &str) -> Result<Option<Out>> {
+    if film.scenes.iter().flat_map(|s| &s.shots).all(|s| s.screen.is_empty()) {
+        return Ok(None);
+    }
+    let (out, _) = clips(film, screens_key(prefix, film), (SCREEN_CAMERA_BONE, ROOT_BONE), |shot| &shot.screen)?;
+    Ok(Some(out))
+}
+
+/// The object whose place and turn are the camera of a film's screens, as an
+/// actor of the film. `None` when the mission has none.
+pub fn screen_camera<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str) -> Option<Result<Played>> {
+    let find = |group| set.main.find_tag(SCREEN_CAMERA, h3_map::FourCc::new(group)?);
+    let (object, graph) = (find("scen")?, find("jmad")?);
+    Some(actor(set, object, "", &[graph], prefix))
+}
+
+/// One camera of each shot as a clip on the one bone `bone`, and the shots
+/// that have none.
+fn clips(film: &Film, key: TagKey, bone: (&str, u8), camera: impl Fn(&Shot) -> &[Camera]) -> Result<(Out, Vec<String>)> {
     let mut graph = Graph { path: film.path.clone(), ..Graph::default() };
     graph.nodes.push(GraphNode {
-        name: "camera".into(),
+        name: bone.0.into(),
         next_sibling: -1,
         first_child: -1,
         parent: -1,
-        model_flags: 1,
+        model_flags: bone.1,
         joint_flags: 0,
         base_vector: [1.0, 0.0, 0.0],
         vector_range: 0.0,
@@ -119,7 +157,7 @@ pub fn cameras(film: &Film, prefix: &str) -> Result<(Out, Vec<String>)> {
     let mut lost = Vec::new();
     for (i, scene) in film.scenes.iter().enumerate() {
         for (j, shot) in scene.shots.iter().enumerate() {
-            let Some(clip) = clip(shot).filter(|c| i16::try_from(c.frames).is_ok()) else {
+            let Some(clip) = clip(camera(shot)).filter(|c| i16::try_from(c.frames).is_ok()) else {
                 lost.push(format!("{}: shot {j} of scene {i} has no camera that can be read", film.path));
                 continue;
             };
@@ -144,7 +182,7 @@ pub fn cameras(film: &Film, prefix: &str) -> Result<(Out, Vec<String>)> {
         return Err(invalid(format!("{}: no shot has a camera", film.path)));
     }
     let (root, raw) = animation::convert(&graph)?;
-    Ok((Out { key: camera_key(prefix, film), root, raw, refs: Refs::new() }, lost))
+    Ok((Out { key, root, raw, refs: Refs::new() }, lost))
 }
 
 /// A shot's lens in degrees as it starts and as it ends, and how far from
@@ -360,9 +398,23 @@ mod tests {
         let (out, lost) = cameras(&film, r"halo3\").unwrap();
         assert_eq!(out.key.path, r"halo3\films\invented\film");
         assert_eq!(lost.len(), 1, "the shot with no camera: {lost:?}");
-        let clip = clip(&film.scenes[0].shots[0]).unwrap();
+        let clip = clip(&film.scenes[0].shots[0].cameras).unwrap();
         assert_eq!(clip.value(0, Kind::Translation, 2), Some([1.0, 2.0, 3.0, 0.0]));
         assert!(cameras(&Film::default(), r"halo3\").is_err());
+    }
+
+    #[test]
+    fn the_camera_of_a_film_s_screens_is_a_graph_of_its_own() {
+        let ahead = camera([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let film = |screen: Vec<Camera>| {
+            let filmed = Shot { cameras: vec![ahead; 2], screen, ..Shot::default() };
+            let scene = Scene { shots: vec![Shot::default(), filmed], ..Scene::default() };
+            Film { path: r"invented\film".into(), scenes: vec![scene], ..Film::default() }
+        };
+        assert!(screens(&film(Vec::new()), r"halo3\").unwrap().is_none());
+        let out = screens(&film(vec![ahead; 2]), r"halo3\").unwrap().unwrap();
+        assert_eq!(out.key.path, r"halo3\films\invented\film@screens");
+        assert_eq!(out.key, screens_key(r"halo3\", &film(Vec::new())));
     }
 
     #[test]
@@ -395,7 +447,7 @@ mod tests {
             }],
             ..Film::default()
         };
-        let clip = clip(&film.scenes[0].shots[0]).unwrap();
+        let clip = clip(&film.scenes[0].shots[0].cameras).unwrap();
         let node = GraphNode {
             name: "hand".into(),
             next_sibling: -1,

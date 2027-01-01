@@ -13,6 +13,7 @@ use native_render::layer_sort::SortKey;
 use native_render::object_program_gpu::ObjectLayerEntry;
 use render_bridge::native_scene_lists::DisplayPart;
 use render_bridge::object_ledger::{self, DrawNote, Instanced};
+use std::sync::atomic::AtomicU8;
 
 /// The layers besides 3 an object part draws in as items of an object
 /// stage under one_frame, in the order their stages are pushed: 1 before
@@ -31,6 +32,26 @@ pub(crate) const SORTED_LAYERS: [u8; 4] = [SORTED_LAYER, 18, 19, 21];
 /// scene, or that no pass of the disc holds. docs/engine/native-render/objects/native-objects.md,
 /// "The layers a part draws in", names each one's owner.
 pub(crate) const ELSEWHERE_LAYERS: [u8; 12] = [0, 4, 6, 9, 10, 11, 12, 13, 14, 16, 22, 23];
+
+/// How many frames more the screens show the texture camera's picture: target
+/// `0x12` keeps it until the next.
+static SCREENS: AtomicU8 = AtomicU8::new(0);
+/// Outside a cinematic every frame ends with the camera off, and the script
+/// turns it on again each tick. A frame with no tick before it has none, and
+/// the screens must not blink.
+const SCREENS_STAY: u8 = 3;
+
+/// Whether the screens in `view` show the texture camera's picture, which
+/// this frame has when `is_live`. They don't in the camera's own view, whose
+/// picture is the one being made.
+fn screens_are_on(left: &AtomicU8, view: u8, is_live: bool) -> bool {
+    if view & crate::render_object::TEXTURE_CAMERA_BIT != 0 {
+        return false;
+    }
+    let frames = if is_live { SCREENS_STAY } else { left.load(Ordering::Relaxed).saturating_sub(1) };
+    left.store(frames, Ordering::Relaxed);
+    frames > 0
+}
 
 /// Where one_frame draws layer `layer` of an object part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -652,11 +673,12 @@ impl Glue {
         }
         // The Halo 3 opaque parts likewise.
         if !h3.opaque.is_empty() {
+            let is_filmed = screens_are_on(&SCREENS, view_index, render_bridge::one_frame::texture_camera_live());
             h1_opaque.push(native_render::stage::FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
                 stage: Box::new(h3_render::objects::ObjectStage::new(
                     Arc::clone(&h3_parts), std::mem::take(&mut h3.opaque), native_render::passes::Pass::Objects, None,
-                )),
+                ).filmed(is_filmed)),
             });
         }
         // Every layer is planned where the render thread takes the scene
@@ -1003,6 +1025,15 @@ pub(crate) fn sorted_draws(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_screens_go_on_over_a_frame_without_a_tick_and_never_in_the_camera_s_view() {
+        let left = AtomicU8::new(0);
+        assert!(!screens_are_on(&left, 0, false), "no camera has been on");
+        assert!(screens_are_on(&left, 0, true));
+        assert!(!screens_are_on(&left, crate::render_object::TEXTURE_CAMERA_BIT, true));
+        assert_eq!([(); 3].map(|()| screens_are_on(&left, 0, false)), [true, true, false]);
+    }
 
     /// A part with layer 15 and no sorted entry is a gap, not a panic.
     #[test]

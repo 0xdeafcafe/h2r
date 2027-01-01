@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use bytemuck::{Pod, Zeroable};
 use level_packs::lightmap_bundle::Bundle;
 use level_packs::texture_pack::{Curve, Pack};
+use frame_scene::carried::TargetRef;
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use h3_tags::shader::Family;
 
@@ -32,6 +33,7 @@ use super::probe::{Probe, Probes};
 use super::reference::ChangeColours;
 use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
 use native_render::frame_graph::probe::ObjectCull;
+use native_render::object_program::CAMERA_TARGET;
 use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
@@ -471,6 +473,13 @@ struct Resident {
 /// ([`map_frame`]).
 type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>, Option<u8>, [Option<u8>; 3], Option<[u64; 2]>);
 
+/// A screen's material group, and the picture in it.
+struct Screen {
+    picture: wgpu::TextureView,
+    group: wgpu::BindGroup,
+    live: Option<crate::colour_fns::Live>,
+}
+
 /// The most material groups kept before they are made again: each
 /// object's change colours make their own group of a material that reads
 /// them.
@@ -512,6 +521,10 @@ pub struct H3Objects {
     /// The groups' moving self-illumination colours, written each frame
     /// ([`H3Objects::encode`]).
     lives: Vec<crate::colour_fns::Live>,
+    /// The groups of the screens that show the texture camera's picture,
+    /// each with the picture it was made on: a target of another size is
+    /// another texture.
+    screens: HashMap<GroupKey, Screen>,
     /// Exported images the active BSP doesn't supply, and their GPU cache.
     textures: textures::Textures,
     maps: MapCache,
@@ -539,6 +552,7 @@ impl H3Objects {
             generation: 0,
             groups: HashMap::new(),
             lives: Vec::new(),
+            screens: HashMap::new(),
             textures: textures::Textures::new(data_root),
             maps: MapCache::new(),
             fallback: super::lights::Fallback::new(device),
@@ -693,8 +707,10 @@ impl H3Objects {
     /// bitmap ([`h3_tags::shader::frame_key`]), or image 0 when the pack
     /// lacks it. A colour function of an object function reads the draw's
     /// value of it (`inputs`, [`colour_inputs`]): one group each value.
+    /// A screen shows `picture`, the texture camera's, or the bitmap it
+    /// names without one.
     #[allow(clippy::too_many_arguments)]
-    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: (Option<u32>, Option<u8>), inputs: [Option<u8>; 3], pair: Option<reflections::Pair>) -> wgpu::BindGroup {
+    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: (Option<u32>, Option<u8>), inputs: [Option<u8>; 3], pair: Option<reflections::Pair>, picture: Option<&wgpu::TextureView>) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
         // The groups are made again with the level or past the cap; the
         // maps are the level's and stay ([`Level::maps`]).
@@ -705,11 +721,17 @@ impl H3Objects {
             self.generation = generation;
             self.groups.clear();
             self.lives.clear();
+            self.screens.clear();
         }
         let keys = pair.map(|p| p.keys);
         let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame.0, frame.1, inputs, keys);
-        if let Some(g) = self.groups.get(&key) {
-            return g.clone();
+        let picture = picture.filter(|_| look.shader.screens.contains(&true));
+        let made = match picture {
+            Some(picture) => self.screens.get(&key).filter(|s| s.picture == *picture).map(|s| &s.group),
+            None => self.groups.get(&key),
+        };
+        if let Some(group) = made {
+            return group.clone();
         }
         let pack = level.and_then(|l| l.pack.as_deref());
         let textures = &self.textures;
@@ -719,6 +741,7 @@ impl H3Objects {
             look.shader.self_illum.as_ref().and_then(|s| s.maps[0]).is_some_and(|base| textures.frames(pack, base)(key))
         });
         let shader = metered(&shader, frame.1);
+        let shader = if picture.is_some() { std::borrow::Cow::Owned(filmed(shader.into_owned())) } else { shader };
         // The structure cache records missing keys as well. A material
         // using an additional exported image needs its own cache.
         let local = pack.is_some_and(|p| shader.map_keys().all(|k| p.get(k).is_some()));
@@ -730,6 +753,9 @@ impl H3Objects {
             }
             None => &mut self.maps,
         };
+        if let Some(picture) = picture {
+            maps.lend(SCREEN_KEY, picture);
+        }
         let (group, live, _, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, keys, |curves, bumps| {
             let mut u = object_uniform(&shader, curves, bumps, colours);
             if let (Some(pair), Some(row)) = (pair, shader.cook.and_then(|c| c.dynamic)) {
@@ -740,8 +766,17 @@ impl H3Objects {
             }
             u
         });
-        self.lives.extend(live.map(|l| l.with_inputs(inputs, METER_STEPS)));
-        self.groups.insert(key, group.clone());
+        let live = live.map(|l| l.with_inputs(inputs, METER_STEPS));
+        match picture {
+            Some(picture) => {
+                maps.take_back(SCREEN_KEY);
+                self.screens.insert(key, Screen { picture: picture.clone(), group: group.clone(), live });
+            }
+            None => {
+                self.lives.extend(live);
+                self.groups.insert(key, group.clone());
+            }
+        }
         group
     }
 
@@ -767,6 +802,7 @@ impl H3Objects {
         mut draws: Vec<&Draw>,
         sky: bool,
         window: Option<gfx::ScissorRect>,
+        picture: Option<&wgpu::TextureView>,
     ) -> Encoded {
         let buffer = |device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]| {
             super::draw_slots::buffer_made();
@@ -785,7 +821,7 @@ impl H3Objects {
         let frame = object_frame(view, horizon);
         let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&frame));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
-        for live in &self.lives {
+        for live in self.lives.iter().chain(self.screens.values().filter_map(|s| s.live.as_ref())) {
             live.write(queue, camera.time);
         }
         let heading = heading_of(view);
@@ -860,7 +896,7 @@ impl H3Objects {
             } else {
                 None
             };
-            let material = self.material(queue, &look, level, &d.change_colours, picked, colour_inputs(&look.shader, &d.functions), pair);
+            let material = self.material(queue, &look, level, &d.change_colours, picked, colour_inputs(&look.shader, &d.functions), pair, picture);
             let atmosphere = part_atmosphere(&look.shader, sky, fog, slot, setting);
             let mut probe = d.probe;
             // The first three .w values hold dominant RGB. The fourth
@@ -960,6 +996,24 @@ pub fn framed(shader: &h3_tags::shader::Halo3Shader, frame: Option<u32>, packed:
         illum.maps[0] = Some(key);
     }
     std::borrow::Cow::Owned(s)
+}
+
+/// The key the texture camera's picture is lent to the map cache under while
+/// a screen's group is made. No bitmap has it ([`h3_tags::shader::map_key`]
+/// is a hash of a path, and it is never looked up in a pack).
+const SCREEN_KEY: u64 = u64::MAX;
+
+/// `shader` with the texture camera's picture in the maps that show it
+/// ([`h3_tags::shader::Halo3Shader::screens`]).
+fn filmed(mut shader: h3_tags::shader::Halo3Shader) -> h3_tags::shader::Halo3Shader {
+    let [base, glow] = shader.screens;
+    if let Some(layer) = shader.layers.first_mut().filter(|_| base) {
+        layer.maps[h3_tags::shader::Map::Base as usize] = Some(SCREEN_KEY);
+    }
+    if let Some(illum) = shader.self_illum.as_mut().filter(|_| glow) {
+        illum.maps[0] = Some(SCREEN_KEY);
+    }
+    shader
 }
 
 /// The change colours' bits, a material group's key.
@@ -1094,13 +1148,15 @@ pub struct ObjectStage {
     aim: Option<first_person::Aim>,
     aux_depth: Option<frame_scene::AuxDepth>,
     aux_shown: Option<frame_scene::AuxDepth>,
+    /// The texture camera's picture is there for the screens to show.
+    is_filmed: bool,
 }
 
 impl ObjectStage {
     /// A stage shares one frame block. Parts with the auxiliary depth
     /// toggle need a separate block from parts that draw at world depth.
     pub fn new(objects: Shared, draws: Vec<Draw>, pass: native_render::passes::Pass, aux_depth: Option<frame_scene::AuxDepth>) -> Self {
-        Self { objects, draws, pass, aim: None, aux_depth, aux_shown: None }
+        Self { objects, draws, pass, aim: None, aux_depth, aux_shown: None, is_filmed: false }
     }
 
     /// Aim in the active HUD's guest window, captured with this player's
@@ -1108,6 +1164,18 @@ impl ObjectStage {
     pub fn with_aim(mut self, y: f32, window: [i16; 4]) -> Self {
         self.aim = Some(first_person::Aim { y, window });
         self
+    }
+
+    /// The screens show the texture camera's picture, and not the bitmap
+    /// each names for when no camera is on.
+    pub fn filmed(mut self, is_filmed: bool) -> Self {
+        self.is_filmed = is_filmed;
+        self
+    }
+
+    /// The picture [`Stage::samples`] asked for.
+    fn picture<'t>(&self, t: &'t ExternalAttachments) -> Option<&'t wgpu::TextureView> {
+        t.sampled.first().filter(|_| self.is_filmed)?.as_ref().map(|level| &level.view)
     }
 
     fn draw_view(&self, view: &ViewInputs, projection_factor: f32) -> ViewInputs {
@@ -1137,6 +1205,10 @@ impl Stage for ObjectStage {
 
     fn probe_objects(&self) -> bool {
         self.pass == native_render::passes::Pass::Objects
+    }
+
+    fn samples(&self) -> Vec<TargetRef> {
+        self.is_filmed.then_some(TargetRef::Game(CAMERA_TARGET as u8)).into_iter().collect()
     }
 
     fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
@@ -1185,7 +1257,7 @@ impl ObjectStage {
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
         let view = self.draw_view(view, native_render::stage::drawing_projection_factor().unwrap_or(1.0));
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), draws, false, t.window);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), draws, false, t.window, self.picture(t));
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1241,7 +1313,7 @@ impl Stage for SkyStage {
         };
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), self.draws.iter().collect(), true, t.window);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), self.draws.iter().collect(), true, t.window, None);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1711,6 +1783,26 @@ mod tests {
         assert!(world::reads_change_colours(&Halo3Shader { self_illum: Some(glow), ..Default::default() }));
         assert!(!world::reads_change_colours(&Halo3Shader { self_illum: Some(SelfIllum::default()), ..Default::default() }));
         assert_ne!(colour_bits(&colours), colour_bits(&super::super::reference::WHITE_CHANGE_COLOURS));
+    }
+
+    /// A screen's maps are the camera's picture while it is on, and its stage
+    /// asks for that target then alone.
+    #[test]
+    fn a_screen_shows_the_texture_camera_s_picture_while_it_is_on() {
+        use h3_tags::shader::{Halo3Shader, Layer, SelfIllum};
+        let screen = |screens| filmed(Halo3Shader {
+            layers: vec![Layer { maps: [Some(1), Some(2), None], ..Default::default() }],
+            self_illum: Some(SelfIllum { maps: [Some(3), Some(4)], ..Default::default() }),
+            screens,
+            ..Default::default()
+        });
+        let maps = |s: Halo3Shader| (s.layers[0].maps, s.self_illum.unwrap().maps);
+        assert_eq!(maps(screen([false, false])), ([Some(1), Some(2), None], [Some(3), Some(4)]));
+        assert_eq!(maps(screen([true, false])), ([Some(SCREEN_KEY), Some(2), None], [Some(3), Some(4)]));
+        assert_eq!(maps(screen([false, true])), ([Some(1), Some(2), None], [Some(SCREEN_KEY), Some(4)]));
+        let stage = |on| ObjectStage::new(Shared::default(), Vec::new(), native_render::passes::Pass::Objects, None).filmed(on);
+        assert_eq!(stage(true).samples(), [TargetRef::Game(0x12)]);
+        assert!(stage(false).samples().is_empty());
     }
 
     /// The assault rifle's counter: a self-illumination map with a frame

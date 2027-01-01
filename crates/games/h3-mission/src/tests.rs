@@ -19,6 +19,7 @@ use crate::zones::Zones;
 mod disc;
 mod films;
 mod lines;
+mod screens;
 mod tasks;
 mod vignettes;
 

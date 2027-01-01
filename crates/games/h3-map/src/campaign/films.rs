@@ -88,6 +88,9 @@ pub struct Effect {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shot {
     pub cameras: Vec<Camera>,
+    /// The camera whose picture the screens in the shot show, for every tick,
+    /// empty when it is off.
+    pub screen: Vec<Camera>,
     pub speech: Vec<Speech>,
     pub music: Vec<Music>,
     pub effects: Vec<Effect>,
@@ -187,6 +190,7 @@ impl Shot {
         });
         Self {
             cameras: rows(row, "frames").iter().map(Camera::of).collect(),
+            screen: Vec::new(),
             speech: speech.collect(),
             music: music.collect(),
             effects: effects.collect(),
@@ -194,9 +198,35 @@ impl Shot {
     }
 }
 
+/// What the texture camera is called among a scene's other cameras.
+const TEXTURE: &str = "texture";
+
+/// The texture camera's frames in each shot of a scene. In a shot where it is
+/// off for most ticks it is off.
+fn screens(root: &Struct, named: Named<'_>) -> Vec<Vec<Camera>> {
+    let others = rows(root, "extra_cameras");
+    let Some(camera) = others.iter().find(|c| string(c, "type", named) == TEXTURE) else {
+        return Vec::new();
+    };
+    let shot = |shot: &Struct| {
+        let frames = rows(shot, "frames");
+        let on = frames.iter().filter(|f| bit(f, "flags", 0)).count();
+        let is_on = on * 2 > frames.len();
+        frames.iter().filter(|_| is_on).map(Camera::of).collect::<Vec<_>>()
+    };
+    rows(camera, "shots").iter().map(shot).collect()
+}
+
 impl Scene {
     /// A scene from the root of its `cisc`.
     pub fn of(root: &Struct, named: Named<'_>) -> Self {
+        let mut shots: Vec<_> = rows(root, "shots")
+            .iter()
+            .map(|s| Shot::of(s, named))
+            .collect();
+        for (shot, screen) in shots.iter_mut().zip(screens(root, named)) {
+            shot.screen = screen;
+        }
         Self {
             name: string(root, "name", named),
             anchor: root.text("anchor").unwrap_or_default(),
@@ -204,10 +234,7 @@ impl Scene {
                 .iter()
                 .map(|o| Actor::of(o, named))
                 .collect(),
-            shots: rows(root, "shots")
-                .iter()
-                .map(|s| Shot::of(s, named))
-                .collect(),
+            shots,
         }
     }
 }
@@ -294,11 +321,14 @@ mod tests {
     const SPEECH: usize = 0x400;
     const MUSIC: usize = 0x440;
     const EFFECTS: usize = 0x480;
+    const OTHERS: usize = 0x500;
+    const FILMED: usize = 0x540;
 
     /// A scene of one actor and one shot of two ticks, with a line, the end
-    /// of a piece of music and an effect at the actor's hand.
-    fn scene() -> Scene {
-        let mut m = Mem(vec![0; 0x500]);
+    /// of a piece of music and an effect at the actor's hand. Another camera
+    /// is on for the ticks `filmed` says.
+    fn scene(filmed: [u32; 2]) -> Scene {
+        let mut m = Mem(vec![0; 0x600]);
         m.words(0, &[7]);
         m.text(4, "flag_by_the_gate");
         m.words(0x3c, &[1, OBJECTS as u32, 0]);
@@ -332,14 +362,25 @@ mod tests {
         m.tag(MUSIC + 4, "lsnd", 0x13);
         m.tag(EFFECTS, "effe", 0x14);
         m.words(EFFECTS + 0x14, &[10, 0]);
+        m.words(0x54, &[1, OTHERS as u32, 0]);
+        m.words(OTHERS, &[11, 12, 1, OTHERS as u32 + 0x20, 0]);
+        m.words(OTHERS + 0x20, &[2, FILMED as u32, 0]);
+        for (i, flags) in filmed.into_iter().enumerate() {
+            m.words(FILMED + 0x48 * i, &[flags]);
+            m.floats(FILMED + 0x48 * i + 4, &[4.0, 5.0, 6.0]);
+            m.floats(FILMED + 0x48 * i + 0x28, &[40.0]);
+        }
         let layout = def::group(FourCc::new("cisc").unwrap()).unwrap();
         let root = read_root(&mut m, TagId(0), 0, layout).unwrap().root;
-        Scene::of(&root, &|id| format!("name {id}"))
+        Scene::of(&root, &|id| match id {
+            12 => TEXTURE.to_owned(),
+            _ => format!("name {id}"),
+        })
     }
 
     #[test]
     fn a_scene_has_its_actors_and_its_shots() {
-        let scene = scene();
+        let scene = scene([0, 0]);
         assert_eq!(
             (scene.name.as_str(), scene.anchor.as_str()),
             ("name 7", "flag_by_the_gate")
@@ -388,6 +429,19 @@ mod tests {
                 actor: Some(0)
             }]
         );
+    }
+
+    #[test]
+    fn a_shot_has_the_camera_its_screens_show_while_that_is_on() {
+        let screen = |filmed| scene(filmed).shots.remove(0).screen;
+        let on = screen([1, 1]);
+        assert_eq!(on.len(), 2);
+        assert_eq!(
+            (on[1].position, on[1].degrees()),
+            ([4.0, 5.0, 6.0], Some(40.0))
+        );
+        assert!(screen([0, 0]).is_empty());
+        assert!(screen([1, 0]).is_empty(), "one tick of it is a leftover");
     }
 
     #[test]
