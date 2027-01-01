@@ -87,7 +87,7 @@ The converter decodes one copy when all SHA-256 digests agree. The model's loss 
 | Rule | Where |
 |---|---|
 | Triangles counter-clockwise about the first vertex's normal, by majority | `model::wind` |
-| A section holds at most 65,535 vertices and indices; the rest continues in extra regions `<region>_<permutation>_<k>` | `model::sections` |
+| A section holds at most 65,535 vertices and indices, and follows at most 40 bones (`SECTION_BONES`); the rest continues in extra regions `<region>~<k>` with the same permutations, which a look picks with their region | `model::sections` |
 | A part with no material (index -1) is left out: Halo 3 draws nothing for it (the invisible blockers, such as `060_floodship\inviso_block`, whose model has no materials) | `model::sections` |
 | A strip section counts `6n - 2` indices for `n` triangles, a list `3n` | `model::part_indices` |
 | Every vertex of a rigid mesh bound to its node (a world mesh's node 0); a skinned vertex to its own nodes and weights | `model::h1_vertex`, `model::to_halo1_skinned` |

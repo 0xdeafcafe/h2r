@@ -93,10 +93,30 @@ fn a_permutation_past_one_section_continues_in_an_extra_region() {
     }
     assert_eq!(section_sizes(&h1, 0).0 + section_sizes(&h1, 1).0, 66_000);
     let names: Vec<&str> = h1.regions.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["default", "default_base_1"]);
+    assert_eq!(names, ["default", "default~1"]);
     assert_eq!(h1.regions[0].permutations[0].lods, [0; 5]);
     assert_eq!(h1.regions[1].permutations[0].lods, [1; 5]);
     assert_eq!(h1.regions[0].permutations[1].lods, [-1; 5], "a permutation with no mesh draws nothing");
+}
+
+/// A face of 90 bones, its triangles in no order of them.
+#[test]
+fn a_section_follows_no_more_bones_than_a_draw_has_room_for() {
+    let mut m = mesh(900, false);
+    m.node = -1;
+    for (i, v) in m.mesh.vertices.iter_mut().enumerate() {
+        v.skin = Some(geometry::Skin { nodes: [(i / 3 % 90) as u8, 89, 0, 0], weights: [0.5, 0.5, 0.0, 0.0] });
+    }
+    let h1 = to_halo1(&model(vec![m]), false).unwrap();
+    for g in &h1.geometries {
+        let bones: BTreeSet<i16> = g.parts.iter().flat_map(|p| &p.vertices).flat_map(|v| v.nodes).filter(|&n| n >= 0).collect();
+        assert!(bones.len() <= SECTION_BONES, "{}", bones.len());
+    }
+    assert_eq!(h1.geometries.len(), 3, "the triangles of a bone stay together");
+    assert_eq!((0..3).map(|g| section_sizes(&h1, g).0).sum::<usize>(), 2_700);
+    let names: Vec<&str> = h1.regions.iter().map(|r| continued(&r.name)).collect();
+    assert_eq!(names, ["default"; 3]);
+    assert!(h1.regions.iter().all(|r| r.permutations.len() == 2), "the same permutations in each");
 }
 
 #[test]

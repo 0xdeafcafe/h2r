@@ -1981,7 +1981,7 @@ pub fn variant_regions(h1: &h1m::Model, v: &H3Variant) -> (Vec<(usize, Vec<(usiz
             lost.push(format!("variant {}: region {} is past the region map", v.name, g.name));
             continue;
         }
-        let listed = v.regions.iter().find(|(n, _)| *n == g.name);
+        let listed = v.regions.iter().find(|(n, _)| *n == crate::model::continued(&g.name));
         let mut perms = Vec::new();
         if let Some((_, ps)) = listed {
             for (p, probability) in ps {

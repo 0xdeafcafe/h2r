@@ -27,6 +27,7 @@
 //! vertex colour is carried as its sections' colour stream
 //! ([`stream_colour`]; docs/games/h3/objects.md, "Render models").
 
+use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
 use h1_assets::models::h1 as h1m;
@@ -53,6 +54,18 @@ pub const VERTEX_SKINNED: i64 = 2;
 
 /// Most vertices and most indices one Halo 2 section holds (`u16`).
 pub const SECTION_LIMIT: usize = 0xffff;
+/// Most bones one section's vertices may follow: the matrices a draw has
+/// room for (`scene_extract`'s `MAX_PALETTE`). A section past it is not
+/// drawn, and a Halo 3 face alone has more.
+pub const SECTION_BONES: usize = 40;
+/// Between a region's name and a number: the region that holds what did not
+/// fit that region's first section, with the same permutations.
+const CONTINUES: char = '~';
+
+/// The region `name` continues, or `name`.
+pub fn continued(name: &str) -> &str {
+    name.split_once(CONTINUES).map_or(name, |(region, _)| region)
+}
 
 /// A node of the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -562,9 +575,34 @@ pub fn stream_colour(c: [f32; 3]) -> VertexColour {
 /// A mesh part's material index for none: the part is not drawn.
 const NO_MATERIAL: i16 = -1;
 
+/// `triangles` and the bones each follows, those that share bones together:
+/// sets of at most [`SECTION_BONES`], so few sections are cut from them.
+fn by_bones<'a>(m: &ModelMesh, triangles: &'a [[u32; 3]]) -> Vec<(&'a [u32; 3], BTreeSet<i16>)> {
+    type Set<'a> = (BTreeSet<i16>, Vec<(&'a [u32; 3], BTreeSet<i16>)>);
+    let mut sets: Vec<Set<'a>> = Vec::new();
+    for t in triangles {
+        let follows: BTreeSet<i16> = t
+            .iter()
+            .flat_map(|&i| {
+                let (v, extra) = h1_vertex(&m.mesh.vertices[i as usize], m.node);
+                v.nodes.into_iter().chain(extra.map(|(n, _)| n))
+            })
+            .filter(|&n| n >= 0)
+            .collect();
+        let into = sets.iter().position(|(have, _)| have.union(&follows).count() <= SECTION_BONES);
+        let into = into.unwrap_or_else(|| {
+            sets.push(Default::default());
+            sets.len() - 1
+        });
+        sets[into].0.extend(&follows);
+        sets[into].1.push((t, follows));
+    }
+    sets.into_iter().flat_map(|(_, triangles)| triangles).collect()
+}
+
 /// The sections of the meshes `meshes`: each a list of Halo 1 parts, one
 /// per mesh part, split where a section would pass [`SECTION_LIMIT`]
-/// vertices or indices.
+/// vertices or indices, or [`SECTION_BONES`].
 fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
     let mut out = Vec::new();
     let mut parts: Section = Default::default();
@@ -576,22 +614,26 @@ fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
         }
     };
     let (mut verts, mut indices) = (0usize, 0usize);
+    let mut bones = BTreeSet::new();
     for m in meshes {
         // A part with no material (-1) draws nothing in Halo 3: an
         // invisible blocker's mesh. It has no Halo 2 part either.
         for p in m.mesh.parts.iter().filter(|p| p.material != NO_MATERIAL) {
             let mut b = Building::new(p.material, m.node);
-            for t in &p.triangles {
+            for (t, follows) in by_bones(m, &p.triangles) {
                 let new = t.iter().filter(|i| !b.map.contains_key(i)).count();
                 let n = b.triangles.len();
                 let cost = part_indices(n + 1, strips) - part_indices(n, strips);
-                if verts + new > SECTION_LIMIT || indices + cost > SECTION_LIMIT {
+                let over = bones.union(&follows).count() > SECTION_BONES;
+                if over || verts + new > SECTION_LIMIT || indices + cost > SECTION_LIMIT {
                     let (material, node) = (b.material, b.node);
                     push(&mut parts, std::mem::replace(&mut b, Building::new(material, node)).finish());
                     out.push(std::mem::take(&mut parts));
                     verts = 0;
                     indices = 0;
+                    bones.clear();
                 }
+                bones.extend(follows);
                 let local = t.map(|i| {
                     *b.map.entry(i).or_insert_with(|| {
                         let (v, x) = h1_vertex(&m.mesh.vertices[i as usize], m.node);
@@ -668,9 +710,12 @@ pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model
     let mut extra = Vec::new();
     for r in &model.regions {
         let mut perms = Vec::new();
-        for p in &r.permutations {
+        // The region's sections past each permutation's first.
+        let mut more: Vec<Vec<h1m::Permutation>> = Vec::new();
+        let none = |name: &str| h1m::Permutation { name: name.to_owned(), flags: 0, lods: [-1; 5] };
+        for (at, p) in r.permutations.iter().enumerate() {
             if p.mesh < 0 || p.count <= 0 {
-                perms.push(h1m::Permutation { name: p.name.clone(), flags: 0, lods: [-1; 5] });
+                perms.push(none(&p.name));
                 continue;
             }
             let picked = (p.mesh..p.mesh + p.count)
@@ -694,14 +739,18 @@ pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model
                 if k == 0 {
                     perms.push(perm);
                 } else {
-                    extra.push(h1m::Region {
-                        name: format!("{}_{}_{k}", r.name, p.name),
-                        permutations: vec![perm],
-                    });
+                    if more.len() < k {
+                        more.push(r.permutations.iter().map(|q| none(&q.name)).collect());
+                    }
+                    more[k - 1][at] = perm;
                 }
             }
         }
         regions.push(h1m::Region { name: r.name.clone(), permutations: perms });
+        extra.extend(more.into_iter().zip(1..).map(|(permutations, k)| h1m::Region {
+            name: format!("{}{CONTINUES}{k}", r.name),
+            permutations,
+        }));
     }
     regions.extend(extra);
     let shader_group = |g: FourCc| {

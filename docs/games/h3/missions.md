@@ -1,6 +1,6 @@
 # Halo 3 missions, translated whole
 
-Status: Partly built. Scripts, squads, zones, points, AI objectives, vignettes, lines and films are translated. No film has been watched in the game.
+Status: Partly built. Scripts, squads, zones, points, AI objectives, vignettes, lines and films are translated. Sierra 117's last film and the first of "Crow's Nest" have been watched in the game.
 Code: `crates/games/h3-mission`. The import calls it from `crates/games/h3-import/src/h3_store_mission.rs`.
 Tests: `crates/games/h3-mission/src/tests.rs`; `tests/disc.rs` beside it reads the discs.
 Switch: none. It needs Halo 2's `default.xbe` at `<data>/disc/default.xbe`.
