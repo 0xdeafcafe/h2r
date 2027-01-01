@@ -422,6 +422,20 @@ fn another_structure_has_ground_of_its_own() {
 }
 
 #[test]
+fn a_way_that_failed_in_one_structure_is_new_in_the_next() {
+    let key = Key(Kind::Hint, "tv_gate".into());
+    let mut j = Journey::new(true);
+    j.tries.insert(key.clone(), Tries { failed: 5, done: 1, rests_until: 900 });
+    j.new_ground(1);
+    assert!(matches!(j.tries[&key], Tries { failed: 0, done: 1, rests_until: 0 }));
+    j.tries.get_mut(&key).unwrap().failed = 2;
+    j.new_ground(0);
+    assert_eq!(j.tries[&key].failed, 5, "and remembered back there");
+    j.new_ground(1);
+    assert_eq!(j.tries[&key].failed, 2);
+}
+
+#[test]
 fn it_stays_out_of_a_place_that_kills() {
     for name in ["ziggurat_kill_player02", "evac_hangar_kill_trig", "tv_jw_out_of_bounds", "kill_box_1"] {
         assert!(deadly(name), "{name}");

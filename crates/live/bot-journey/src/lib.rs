@@ -220,6 +220,15 @@ struct Tries {
     rests_until: u32,
 }
 
+/// What it knows of a structure it is not in.
+#[derive(Clone, Debug, Default)]
+struct Elsewhere {
+    seen: HashSet<u32>,
+    ever: HashSet<u32>,
+    /// How often the way to a place failed from there.
+    failed: BTreeMap<Key, u32>,
+}
+
 /// One Clanker's way through one level.
 #[derive(Clone, Debug)]
 pub struct Journey {
@@ -227,10 +236,10 @@ pub struct Journey {
     /// Ground seen in this search, and ever.
     seen: HashSet<u32>,
     ever: HashSet<u32>,
-    /// The structure that ground is in, and what it saw of the others: the
+    /// The structure that ground is in, and what it knows of the others: the
     /// cells of each are numbered from 0.
     structure: i32,
-    others: BTreeMap<i32, (HashSet<u32>, HashSet<u32>)>,
+    others: BTreeMap<i32, Elsewhere>,
     /// How often it died on the way to a script's place. A save loaded
     /// doesn't take that back.
     deaths: HashMap<String, u32>,
@@ -336,7 +345,7 @@ impl Journey {
             by_itself: self.by_itself,
             by_hint: self.by_hint,
             ground_seen: self.ever.len() as u32
-                + self.others.values().map(|(_, ever)| ever.len() as u32).sum::<u32>(),
+                + self.others.values().map(|o| o.ever.len() as u32).sum::<u32>(),
             searches: self.searches,
             quiet_ticks: self.quiet,
             steps: self.steps.clone(),
@@ -405,15 +414,23 @@ impl Journey {
     }
 
     /// The ground is another's now: that of `structure`. What it was after
-    /// and had given up on is looked at again there.
+    /// and had given up on is looked at again there: no way to a place from
+    /// one structure says nothing of the way from the next.
     pub fn new_ground(&mut self, structure: i32) {
         self.end(Outcome::Dropped);
         self.afresh();
         self.tries.retain(|key, _| key.0 != Kind::Explore);
-        let (seen, ever) = self.others.remove(&structure).unwrap_or_default();
-        let was = (std::mem::replace(&mut self.seen, seen), std::mem::replace(&mut self.ever, ever));
+        let there = self.others.remove(&structure).unwrap_or_default();
+        let here = Elsewhere {
+            seen: std::mem::replace(&mut self.seen, there.seen),
+            ever: std::mem::replace(&mut self.ever, there.ever),
+            failed: self.tries.iter().filter(|(_, t)| t.failed > 0).map(|(k, t)| (k.clone(), t.failed)).collect(),
+        };
         if structure != self.structure {
-            self.others.insert(std::mem::replace(&mut self.structure, structure), was);
+            for (key, tries) in &mut self.tries {
+                tries.failed = there.failed.get(key).copied().unwrap_or(0);
+            }
+            self.others.insert(std::mem::replace(&mut self.structure, structure), here);
         }
     }
 

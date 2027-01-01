@@ -27,7 +27,7 @@ is dropped for it, and an earlier failure to get there no longer counts.
 An aim is worth less a quarter for each unit of walking, or a twentieth to a
 marker or a script's place, and less 30 for each time it was tried. A script's
 place loses 10 for each time it was reached, since a script that waits there
-again wants it again, and 12 for each time the way there failed.
+again wants it again, and 12 for each time the way there failed from the structure it is in.
 
 | Aim | Worth | From |
 |---|---|---|
