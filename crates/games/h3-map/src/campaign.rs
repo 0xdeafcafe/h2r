@@ -12,6 +12,7 @@ mod cutscene;
 pub use cutscene::{Cutscene, Stand, StandKind, campaign_map, cutscene, cutscene_level};
 mod openings;
 pub use openings::{mission_opening, playable_mission};
+pub mod films;
 pub mod played;
 pub mod scripts;
 pub mod squads;

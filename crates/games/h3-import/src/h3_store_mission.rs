@@ -6,6 +6,7 @@
 //! encounter linked by hand.
 
 use super::*;
+use h3_mission::films::{Cast, Films};
 use h3_mission::ground::{Member, Slot};
 use h3_mission::halo2::Halo2;
 use h3_mission::lines::Lines;
@@ -72,6 +73,7 @@ pub(super) fn write<R: Read + Seek>(
     inputs: &LevelInputs<'_>,
     campaign: &Campaign,
     halo2: &Halo2,
+    films: Films,
     scenario: &mut scenario::Converted,
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
@@ -86,7 +88,7 @@ pub(super) fn write<R: Read + Seek>(
         Lines::default()
     });
     let before = scenario.clone();
-    let report = h3_mission::write(scenario, &set.main, &campaign.mission, &slots(campaign), &written, halo2, lines)
+    let report = h3_mission::write(scenario, &set.main, &campaign.mission, &slots(campaign), &written, halo2, lines, films)
         .map_err(|e| e.to_string())?;
     let Some(dialogue) = &report.dialogue else { return Ok(report) };
     let key = &dialogue.tag.key;
@@ -191,4 +193,84 @@ fn slots(campaign: &Campaign) -> Vec<Slot> {
             .collect(),
     }));
     slots
+}
+
+/// Converts what the mission's films are made of: each one's cameras, and
+/// everybody in them as scenery with the clips of their scenes. One that
+/// does not convert is missing from the film, and named. Before the
+/// materials, since the actors' models name some.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn films<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    campaign: &Campaign,
+    scenario: &TagKey,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Films {
+    let prefix = Game::Halo3.prefix();
+    let (mut films, lost) = Films::read(&mut set.main, &campaign.mission.scenario.root);
+    out.losses.extend(lost.into_iter().map(|why| (scenario.clone(), why)));
+    for film in films.all.iter().flatten() {
+        let made = h3_convert::films::cameras(film, prefix).map_err(|e| e.to_string());
+        let stored = made.and_then(|(cameras, lost)| {
+            out.losses.extend(lost.into_iter().map(|why| (cameras.key.clone(), why)));
+            put_chain(store, source, std::slice::from_ref(&cameras), out, variants, step)
+        });
+        if let Err(why) = stored {
+            out.losses.push((scenario.clone(), format!("the film {} is skipped: {why}", film.path)));
+        }
+    }
+    for ((object, look), roles) in h3_mission::films::wanted(&films.all) {
+        let mut graphs: Vec<_> = roles.iter().filter_map(|r| r.1).collect();
+        graphs.sort_unstable();
+        graphs.dedup();
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            h3_convert::films::actor(set, object, &look, &graphs, prefix)
+        }));
+        let played = match done {
+            Ok(Ok(played)) => played,
+            failed => {
+                let why = failed.map_or_else(|_| "the conversion panicked".to_owned(), |f| f.err().map(|e| e.to_string()).unwrap_or_default());
+                let who = set.main.tag_name(object).unwrap_or_default();
+                out.losses.push((scenario.clone(), format!("{who} is missing from {} scenes of films: {why}", roles.len())));
+                continue;
+            }
+        };
+        if let Err(why) = put_chain(store, source, &played.object.tags, out, variants, step) {
+            out.losses.push((played.object.key.clone(), format!("not stored, and missing from the films: {why}")));
+            continue;
+        }
+        out.materials.extend(played.object.materials);
+        out.losses.extend(played.object.losses);
+        for (role, graph) in roles {
+            let graph = graph.and_then(|g| graphs.binary_search(&g).ok()).and_then(|i| played.graphs[i].clone());
+            films.cast.insert(role, Cast { object: played.object.key.clone(), graph });
+        }
+    }
+    films
+}
+
+/// Stores tags that are not stored yet: of two of one key the first is kept.
+fn put_chain(
+    store: &mut Store,
+    source: &Source,
+    tags: &[h3_convert::objects::Out],
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Result<(), String> {
+    for t in tags {
+        if out.written.contains_key(&t.key) {
+            continue;
+        }
+        let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+        let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+        step.objects.add(&put);
+        note_variant(variants, &t.key, &put);
+        out.written.insert(t.key.clone(), tags::repo::format::encode(&built.tag));
+    }
+    Ok(())
 }

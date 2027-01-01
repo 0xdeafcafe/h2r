@@ -15,6 +15,7 @@ use hs::casts::types;
 
 use crate::calls;
 use crate::counts::Counts;
+use crate::films;
 use crate::halo2::{Halo2, is_number, is_object, is_object_name, ty};
 use crate::names::{Names, enum_name};
 use crate::orders::Named;
@@ -118,7 +119,14 @@ pub struct Translator<'a> {
     has_orders: bool,
     /// Each global that nothing sets, by its number.
     constants: Vec<Option<f32>>,
+    /// Inside a script of a film that is not played.
     pub in_film: bool,
+    /// The films are played.
+    pub films: bool,
+    /// The film and scene of the script this is inside, if it has one.
+    pub scene: Option<(usize, usize)>,
+    /// Scripts that nothing runs, left out when all do not fit.
+    pub spare: BTreeSet<usize>,
     /// Inside what a wait waits for.
     pub waiting: bool,
     nested: usize,
@@ -140,6 +148,9 @@ impl<'a> Translator<'a> {
             has_orders: NEEDS.iter().all(|&(name, n)| halo2.taking(name, n).is_some()),
             constants: constants(program),
             in_film: false,
+            films: films::can_play(halo2),
+            scene: None,
+            spare: BTreeSet::new(),
             waiting: false,
             nested: 0,
         }
@@ -276,13 +287,18 @@ impl<'a> Translator<'a> {
     fn script(&mut self, i: usize) -> Option<Definition> {
         let program = self.program;
         let def = &program.scripts[i];
+        if self.spare.contains(&i) {
+            self.asked.empty.insert(i);
+            return None;
+        }
         // One with arguments is written where it is called.
         if !def.parameters.is_empty() || def.name.len() > NAME {
             return None;
         }
         let kind = def.schedule?;
         let returns = if kind == "static" { self.halo2.type_of(def.root.ty).unwrap_or(types::VOID) } else { types::VOID };
-        self.in_film = calls::is_film(&def.root);
+        self.in_film = films::skipped(self, &def.root);
+        self.scene = films::scene(&def.root);
         self.deciding = self.conditions.contains(&i);
         self.vignettes.open(i);
         let value = self.value(&def.root, returns, None);

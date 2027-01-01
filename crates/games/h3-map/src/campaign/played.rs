@@ -36,7 +36,7 @@ pub fn played(mission: &Mission, opening: usize) -> Result<Vec<usize>> {
 fn loaded(program: &Program) -> BTreeSet<usize> {
     let film: Vec<_> = program.scripts.iter().map(|s| is_film(&s.root)).collect();
     let mut zones = BTreeSet::new();
-    for script in run(program).into_iter().filter(|&i| !film[i]) {
+    for script in run(program, []).into_iter().filter(|&i| !film[i]) {
         let calls: Vec<_> = program.scripts[script].root.walk().collect();
         for (at, call) in calls.iter().enumerate() {
             let Some(zone) = switched(call) else { continue };
@@ -50,11 +50,12 @@ fn loaded(program: &Program) -> BTreeSet<usize> {
 }
 
 /// The scripts that run: those that start by themselves, those an actor is
-/// given, and whatever these call or wake. The developers' own, which only
-/// a console starts, are none of them.
-fn run(program: &Program) -> BTreeSet<usize> {
+/// given, those of `also`, and whatever these call or wake. The developers'
+/// own, which only a console starts, are none of them.
+pub fn run(program: &Program, also: impl IntoIterator<Item = usize>) -> BTreeSet<usize> {
     let starts = |s: &Option<&str>| matches!(s, Some("startup" | "continuous" | "command_script"));
     let mut left: Vec<_> = (0..program.scripts.len()).filter(|&i| starts(&program.scripts[i].schedule)).collect();
+    left.extend(also.into_iter().filter(|&i| i < program.scripts.len()));
     let mut seen = BTreeSet::new();
     while let Some(script) = left.pop() {
         if !seen.insert(script) {

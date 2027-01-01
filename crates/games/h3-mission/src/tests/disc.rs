@@ -13,6 +13,7 @@ use map::build::Block;
 use tags::repo::TagKey;
 
 use crate::blocks::{at, name32, put_rows, rows, text};
+use crate::films::{Cast, Films};
 use crate::ground::{Member, Slot};
 use crate::halo2::Halo2;
 
@@ -63,6 +64,8 @@ fn level(mission: &Mission) -> (Block, Vec<Slot>) {
     });
     let names = names.collect();
     put_rows(&mut root, at::OBJECT_NAMES, names);
+    let flags = rows(&mission.scenario.root, "cutscene_flags").iter().map(|_| Block::zeroed(at::FLAGS.1));
+    put_rows(&mut root, at::FLAGS, flags.collect());
     let slots = (0..mission.zones.len()).map(|zone| {
         let mut first = 0;
         let members = mission.zone_members(zone).unwrap().into_iter().map(|m| {
@@ -73,6 +76,22 @@ fn level(mission: &Mission) -> (Block, Vec<Slot>) {
         Slot { zone, shared: Vec::new(), members: members.collect() }
     });
     (root, slots.collect())
+}
+
+/// The mission's films as if every actor of them converted.
+fn films<R: std::io::Read + std::io::Seek>(map: &mut H3Map<R>, mission: &Mission, written: &mut BTreeSet<TagKey>) -> Films {
+    let (mut films, lost) = Films::read(map, &mission.scenario.root);
+    assert!(lost.is_empty(), "{lost:?}");
+    written.extend(films.all.iter().flatten().map(|f| h3_convert::films::camera_key(PREFIX, f)));
+    let named = |id, group| h3_convert::structure::key(PREFIX, FourCC(group), map.tag_name(id).unwrap_or_default());
+    for ((object, look), roles) in crate::films::wanted(&films.all) {
+        let object = h3_convert::films::actor_key(PREFIX, &named(object, *b"scen"), &look);
+        written.insert(object.clone());
+        for (role, graph) in roles {
+            films.cast.insert(role, Cast { object: object.clone(), graph: graph.map(|g| named(g, *b"jmad")) });
+        }
+    }
+    films
 }
 
 #[test]
@@ -89,11 +108,12 @@ fn every_mission_translates_and_compiles() {
         let mission = campaign::read_mission(&mut set.main, entry).unwrap();
         let (mut root, slots) = level(&mission);
         let mut refs = Refs::new();
-        let written = everything(&set.main);
+        let mut written = everything(&set.main);
+        let films = films(&mut set.main, &mission, &mut written);
         let lines = crate::lines::Lines::read(&mut set.main, &mission, &written).unwrap();
         assert!(lines.all.iter().any(|l| !l.takes.is_empty()) && lines.all.iter().all(|l| !l.name.is_empty()), "{stem}");
         let (report, scripts) =
-            crate::translate(&mut root, &mut refs, &set.main, &mission, &slots, &written, &halo2, lines)
+            crate::translate(&mut root, &mut refs, &set.main, &mission, &slots, &written, &halo2, lines, films)
                 .unwrap_or_else(|e| panic!("{stem}: {e}"));
         scripts.validate(&halo2.catalog).unwrap_or_else(|e| panic!("{stem}: {e}"));
         println!("{stem}: {}", report.summary());

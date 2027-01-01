@@ -15,14 +15,14 @@ fn fourcc(s: &str) -> FourCc {
 /// and decal systems, the custom shaders (`rmcs`), the globals' materials, the
 /// biped and AI layouts (`bipd`, `hlmt`, `char`, the globals' player blocks) and the devices
 /// (`mach`, `ctrl`), the string lists (`unic`) and the plants (`dctr`).
-const GROUPS: [&str; 60] = [
+const GROUPS: [&str; 62] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya", "sddt",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "char", "mach", "ctrl", "prt3", "lswd", "mffn", "crea", "flck", "beam", "cntl", "efsc", "drdf", "lens", "trak", "unic", "dctr", "mdlg",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "char", "mach", "ctrl", "prt3", "lswd", "mffn", "crea", "flck", "beam", "cntl", "efsc", "drdf", "lens", "trak", "unic", "dctr", "mdlg", "cine", "cisc",
 ];
 
 /// Groups Guardian has no tag of.
-const NOT_ON_GUARDIAN: [&str; 12] = ["mdlg", "char", "rmfl", "rmw ", "ssce", "rmcs", "mach", "ctrl", "lswd", "mffn", "drdf", "trak"];
+const NOT_ON_GUARDIAN: [&str; 14] = ["cine", "cisc", "mdlg", "char", "rmfl", "rmw ", "ssce", "rmcs", "mach", "ctrl", "lswd", "mffn", "drdf", "trak"];
 
 struct Mem {
     base: u32,

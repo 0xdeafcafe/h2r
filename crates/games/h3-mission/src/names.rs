@@ -15,6 +15,7 @@ use tags::repo::TagKey;
 
 use crate::blocks::{at, half, int, name32, name_in, put_rows, put3, rows, split, text};
 use crate::cast::{Cast, DIFFICULTIES};
+use crate::films::Films;
 use crate::ground::{Points, Seats};
 use crate::lines::Lines;
 use crate::orders::Objectives;
@@ -73,6 +74,7 @@ pub struct Names {
     pub cast: Cast,
     pub objectives: Objectives,
     pub lines: Lines,
+    pub films: Films,
     pub written: BTreeSet<TagKey>,
     pub prefix: String,
     pub(crate) asked_tags: RefCell<Vec<TagKey>>,

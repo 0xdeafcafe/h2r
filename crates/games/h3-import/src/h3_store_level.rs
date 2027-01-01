@@ -938,12 +938,12 @@ fn convert_and_enter<R: Read + Seek>(
         }
         _ => None,
     };
-    if halo2.is_some() {
+    let mut films = None;
+    if let (Some(campaign), Some(_)) = (inputs.campaign, &halo2) {
         if let Err(why) = mission::units(store, source, set, inputs, &mut objects, variants, step) {
             objects.losses.push((losses_key(&path), format!("the units of the mission's characters: {why}")));
         }
-        objects.losses.push((losses_key(&path),
-            "no film plays, so nothing said in one is heard".into()));
+        films = Some(mission::films(store, source, set, campaign, &losses_key(&path), &mut objects, variants, step));
     } else if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
             "campaign AI orders, dialogue and music are not installed".into()));
@@ -1134,7 +1134,8 @@ fn convert_and_enter<R: Read + Seek>(
     objects.losses.extend(crate::h3_store_plants::palette(store, source, set, &mut c, variants, step));
     let mut translated = false;
     if let (Some(campaign), Some(halo2)) = (inputs.campaign, &halo2) {
-        match mission::write(store, source, set, inputs, campaign, halo2, &mut c, &mut objects, variants, step) {
+        let films = films.take().unwrap_or_default();
+        match mission::write(store, source, set, inputs, campaign, halo2, films, &mut c, &mut objects, variants, step) {
             Ok(report) => {
                 translated = true;
                 objects.losses.push((losses_key(&path), format!("the mission as translated: {}", report.summary())));

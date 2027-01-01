@@ -17,6 +17,7 @@ use crate::script::{Definition, Translator};
 use crate::zones::Zones;
 
 mod disc;
+mod films;
 mod lines;
 mod tasks;
 mod vignettes;
