@@ -405,6 +405,8 @@ slower checks catch what the window does not:
 
 Either goes straight to repath, blacklisting the goal and the waypoint.
 
+A notch off the walking map, such as between two trees and a rock, defeats all of these: no step is safe by the map, so none is taken. A bot that has wanted to be elsewhere for 8 s (`TRAP_TICKS`) without leaving a one-unit circle hops out (`stuck/trap.rs`). It jumps towards its goal first, then to either side and back, and only where the map has ground beside it.
+
 A blacklisted point is avoided for 10 s within 0.75 world units, 16 at
 most: new paths skip the nav mesh edges whose portal passes near one
 (`NavMesh::path_avoiding`; when no such path exists, the plain one), roam
