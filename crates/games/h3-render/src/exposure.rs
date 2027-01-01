@@ -218,10 +218,19 @@ impl Driver {
         Some(driver)
     }
 
-    /// The camera at the law's stops.
+    /// The camera at the law's stops, with a script's share of them.
     pub fn camera(&self) -> Camera {
-        let alt = self.alt.as_ref().map_or(crate::reference::ALT_EXPOSURE, |a| alt_exposure_of_stops(self.law.stops, a));
-        Camera { exposure: exposure_of_stops(self.law.stops), alt_exposure: alt, time: 0.0 }
+        self.camera_with(native_render::scripted_exposure::now())
+    }
+
+    /// A script's stops take its share of the exposure. The
+    /// self-illumination's own is the law's over that
+    /// (default.xex 0x8216bce0, 0x8244ccb8).
+    fn camera_with(&self, script: Option<(f32, f32)>) -> Camera {
+        let law = self.law.stops;
+        let stops = script.map_or(law, |(stops, share)| law + (stops - law) * share);
+        let alt = self.alt.as_ref().map_or(crate::reference::ALT_EXPOSURE, |a| alt_exposure_of_stops(law, a) * (law - stops).exp2());
+        Camera { exposure: exposure_of_stops(stops), alt_exposure: alt, time: 0.0 }
     }
 
     /// Steps the law for the time since the last frame, with the newest
@@ -229,8 +238,12 @@ impl Driver {
     pub fn frame(&mut self) -> Camera {
         let steps = self.clock.ticks(TICKS_PER_SECOND, Self::MOST_STEPS);
         let measure = self.live.latest();
-        for _ in 0..steps {
-            self.law.step(measure);
+        // What is measured while a script holds the exposure is at the
+        // script's stops, which the law's are not moved by.
+        if native_render::scripted_exposure::now().is_none_or(|(_, share)| share < 1.0) {
+            for _ in 0..steps {
+                self.law.step(measure);
+            }
         }
         self.camera()
     }

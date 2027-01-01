@@ -70,8 +70,7 @@ pub const DROPPED: &[(&str, &[&str])] = &[
     (
         "Halo 3's renderer",
         &[
-            "render_exposure", "render_exposure_fade_out", "render_autoexposure_instant", "render_weather",
-            "render_atmosphere_fog", "render_patchy_fog", "render_depth_of_field_enable",
+            "render_autoexposure_instant", "render_weather", "render_atmosphere_fog", "render_patchy_fog", "render_depth_of_field_enable",
             "render_cinematic_motion_blur", "motion_blur", "texture_camera_enable_dynamic_lights",
         ],
     ),

@@ -429,7 +429,7 @@ builtin table with them. `Scenario::without_host_builtins`
 call of one, for a map that goes to the original game
 ([xbox-export.md](../../apps/studio/xbox-export.md)).
 
-| Call | Parameters (degrees, hours, seconds) | Effect on the render-only live sun, its clock and the clouds |
+| Call | Parameters (degrees, hours, seconds) | Effect on the render-only live sun, its clock, the clouds and the exposure |
 |---|---|---|
 | `(sun_set <yaw> <pitch>)` | real, real | points the sun (`sun_live::set`); stops a sweep |
 | `(sun_sweep <from_yaw> <to_yaw> <seconds>)` | real, real, real | sweeps the yaw over `seconds` of game time (30 ticks a second) from the current tick (`sun_live::sweep`); a pause stops it |
@@ -440,6 +440,8 @@ call of one, for a map that goes to the original game
 | `(time_of_day_fade <hours> <seconds>)` | real, real | glides the clock from its hour to `hours` over `seconds` of game time, always forward through the day (past midnight when `hours` is earlier), then holds it at speed 0 (`sun_live::fade_time`, `Live::fade_at`); from 12 when no time is set; 0 seconds sets it at once; a later speed or hour replaces the glide |
 | `(cloud_cover_set <coverage>)` | real | sets the clouds' coverage, clamped 0 to 1, as the `clouds.coverage` param does (`cloud_cover::set`, `sky_clouds::set_override`); stops a fade. No change to a layer in the place of painted clouds, whose cover is the painting's |
 | `(cloud_cover_fade <coverage> <seconds>)` | real, real | glides the coverage from its value now to the target over `seconds` of game time (30 ticks a second; `cloud_cover::fade`, run each frame by `cloud_cover::advance`), then holds it; 0 seconds sets it at once; a pause stops it |
+| `(render_exposure <stops> <seconds>)` | real, real | takes the exposure of a level with [Halo 3's](../../games/h3/materials.md#exposure) to `stops` over `seconds` of game time and holds it (`scripted_exposure::set`); nothing on any other level |
+| `(render_exposure_fade_out <seconds>)` | real | gives the exposure back to the level over `seconds` of game time (`scripted_exposure::release`) |
 | `(time_of_day_get)` | none | answers the clock hour as a real, 0 to 24, or -1 when no time of day is set or no hook is installed (`sun_live::time_now`) |
 
 Each returns void, bar `time_of_day_get`, and never touches sim state. The engine has no render
@@ -476,7 +478,9 @@ argument evaluation (flags bit 1) has no parameter list. Its arguments
 take the type this map's own calls of it give that position (first,
 middle, last, or only): the call's own type where every call seen agrees
 with it, else one type where every call seen has it, else the argument's
-own type. The disc run below measures this inference (**S**). A builtin
+own type.
+
+The disc run below measures this inference (**S**). A builtin
 the map never calls takes the types its evaluator reads
 (`Cx::special_form`, [hs_vm.md](hs_vm.md)), so scripts compile into a
 scenario that has none.
@@ -537,7 +541,9 @@ H2_DISC=disc/halo2.iso cargo test -p hs --release --test compile_disc -- --ignor
 (`crates/formats/hs/src/interface.rs`) is a catalogue for compiling into a
 map with no game executable at hand, as a package build does. It holds the
 types and the calls a cutscene uses: control, objects, cameras, fades,
-sounds, effects, animations. The map's own scripts add theirs: a builtin
+sounds, effects, animations.
+
+The map's own scripts add theirs: a builtin
 whose calls all have one shape gets those parameters, and one called in
 different shapes is taken without a parameter list. A call neither has is
 `call.unknown`, unless the catalogue is told of it: `Catalog::signature`

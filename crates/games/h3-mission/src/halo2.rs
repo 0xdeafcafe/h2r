@@ -46,7 +46,7 @@ impl Halo2 {
     /// is in it.
     pub fn read(xbe: &[u8], scenarios: &[Scenario]) -> Result<Self> {
         let exe = xbe::Xbe::parse(xbe).map_err(|e| invalid(format!("Halo 2's default.xbe: {e}")))?;
-        let mut catalog = Catalog::from_xbe(&exe).map_err(|e| invalid(format!("Halo 2's builtins: {e}")))?;
+        let mut catalog = Catalog::from_xbe(&exe).map_err(|e| invalid(format!("Halo 2's builtins: {e}")))?.with_host_builtins();
         let mut externals = BTreeMap::new();
         for s in scenarios {
             catalog.observe(s).map_err(|e| invalid(format!("Halo 2's scripts: {e}")))?;

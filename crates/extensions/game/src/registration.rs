@@ -64,7 +64,8 @@ pub fn register_frame_sink() {
 /// Points the script builtins `sun_set`, `sun_sweep`, `sun_strength`,
 /// `sun_reset` and the `time_of_day_*` ones (the clock `sun.time` and
 /// `sun.time.speed` drive) and `cloud_cover_set`/`cloud_cover_fade`
-/// (`native_render::cloud_cover`) at the render-only live sun (`native_render::sun_live`;
+/// (`native_render::cloud_cover`) and the `render_exposure` ones
+/// (`native_render::scripted_exposure`) at the render-only live sun (`native_render::sun_live`;
 /// docs/formats/hs/haloscript.md, "Host builtins"). Script angles are
 /// degrees; the live sun's are radians. Nothing here reaches sim state.
 #[cfg(feature = "gpu")]
@@ -81,6 +82,8 @@ pub fn register_sun_hook() {
         SunCall::TimeFade { hours, seconds } => sun_live::fade_time(hours, seconds),
         SunCall::CoverSet(coverage) => native_render::cloud_cover::set(coverage),
         SunCall::CoverFade { coverage, seconds } => native_render::cloud_cover::fade(coverage, seconds),
+        SunCall::Exposure { stops, seconds } => native_render::scripted_exposure::set(stops, seconds),
+        SunCall::ExposureRelease(seconds) => native_render::scripted_exposure::release(seconds),
     });
     set_time_hook(sun_live::time_now);
 }

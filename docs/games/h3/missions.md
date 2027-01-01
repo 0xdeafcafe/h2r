@@ -229,7 +229,7 @@ An actor is scenery, whatever it is in Halo 3. A film moves every bone of it, so
 | `cinematic_scripting_start_music` | the sound or the loop from everywhere, or its end |
 | `cinematic_scripting_start_effect` | `effect_new_on_object_marker` on the actor the data names |
 | `cinematic_scripting_fade_out`, `cinematic_show_letterbox_immediate` | `fade_out`, `cinematic_show_letterbox` |
-| `cinematic_destroy` | Halo 2's usual lens again, 70 degrees, and the screens' camera off |
+| `cinematic_destroy` | Halo 2's usual lens again, 70 degrees, the screens' camera off and the exposure the level's |
 | A scene's extra camera of type `texture` (`cisc + 0x54`) | the camera of the film's screens: Halo 3's own camera object, made in each shot that has it on, plays its frames as a clip from the scene's anchor, and the [texture camera](#screens) looks from it with the lens of its first tick |
 | Waits, `fade_in`, `object_set_function_variable`, `cinematic_start` and `cinematic_stop` | the same calls |
 
@@ -243,7 +243,8 @@ Lord Hood's voice comes from a speaker in the room. A silent line of his own, `.
 
 | Part | State |
 |---|---|
-| Its own lights, clip planes, exposure and depth of field | left out, counted by name |
+| `render_exposure`, `render_exposure_fade_out` | the host builtins of the same names ([haloscript.md](../../formats/hs/haloscript.md#host-builtins)) |
+| Its own lights, clip planes and depth of field | left out, counted by name |
 | A face's mood | left out: a mouth makes its neutral shapes, whatever the brows do |
 | The screens of `030la`, `040lb` and `120la`, and the wall hanging of `100lc` | show what they do with no camera: of the missions whose films ask for one only "Crow's Nest" has the camera object |
 | What an actor wears or holds by his look, and the player's own colours | left off. A weapon the film lists as an actor is there |

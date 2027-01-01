@@ -36,6 +36,8 @@ pub type Role = (usize, usize, usize);
 
 const CAMERA: &str = "camera_set_animation_relative";
 const LENS: &str = "camera_set_field_of_view";
+/// Gives the exposure back to the level.
+const EXPOSURE_BACK: &str = "render_exposure_fade_out";
 const PLAY: &str = "scenery_animation_start_relative";
 const MAKE: &str = "object_create_anew";
 /// What a film can't be without, with how many arguments.
@@ -566,11 +568,13 @@ pub fn rewrite<'a>(t: &mut Translator<'a>, name: &str, e: &'a Expr, frame: Optio
             let ticks = t.value(ticks, types::SHORT, frame).node;
             statement(Node::call("fade_out", colour.into_iter().chain([ticks])))
         }
-        // The next camera a script sets has Halo 2's own lens again.
+        // The next camera a script sets has Halo 2's own lens again, and a
+        // film that was left in the middle holds the exposure no more.
         ("cinematic_destroy", []) => {
             let off = if films.stage.screens.is_empty() { None } else { t.screens.off(t.halo2) };
             let lens = Node::call(LENS, [real(USUAL_LENS), Node::atom("0")]);
-            statement(Node::begin([lens, off.unwrap_or(Node::Nothing)]))
+            let lit = t.halo2.taking(EXPOSURE_BACK, 1).map(|_| Node::call(EXPOSURE_BACK, [real(0.0)]));
+            statement(Node::begin([lens, off.unwrap_or(Node::Nothing), lit.unwrap_or(Node::Nothing)]))
         }
         _ => return None,
     })

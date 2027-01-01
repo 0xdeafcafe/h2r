@@ -95,6 +95,18 @@ pub const HOST_BUILTINS: &[HostBuiltin] = &[
         parameters: &[REAL, REAL],
         usage: "(cloud_cover_fade <coverage> <seconds>): glides the clouds' coverage to the target over `seconds` of game time, then holds it",
     },
+    HostBuiltin {
+        name: "render_exposure",
+        return_type: VOID,
+        parameters: &[REAL, REAL],
+        usage: "(render_exposure <stops> <seconds>): takes a Halo 3 level's exposure to `stops` over `seconds` of game time and holds it",
+    },
+    HostBuiltin {
+        name: "render_exposure_fade_out",
+        return_type: VOID,
+        parameters: &[REAL],
+        usage: "(render_exposure_fade_out <seconds>): gives the exposure back to the level over `seconds` of game time",
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

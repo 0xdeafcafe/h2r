@@ -378,6 +378,7 @@ impl Host for Glue {
         // live sun's override belongs to the level it was set on.
         native_render::sun_live::retire();
         native_render::cloud_cover::retire();
+        native_render::scripted_exposure::retire();
         native_render::sun_world::set_cascades_live(false);
     }
 }

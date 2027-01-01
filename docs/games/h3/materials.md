@@ -286,6 +286,7 @@ In [material-inputs.md](material-inputs.md#change-colours).
 
 ### Exposure
 
+A film's script sets the exposure of most of its shots: `native_render::scripted_exposure` holds its stops and its share, `exposure::Driver` mixes them in, and the law waits while the script has all of it.
 `g_exposure` is pixel constant c0, written each frame by default.xex 0x8216edb0 from the view's exposure; `g_alt_exposure` is c12 ([notes/2026-12-06-exposure-evidence.md](notes/2026-12-06-exposure-evidence.md)). The stops move each frame toward a target taken from the frame's measured luminance ([notes/2026-12-06-auto-exposure-evidence.md](notes/2026-12-06-auto-exposure-evidence.md)).
 
 ```text
@@ -294,6 +295,7 @@ target = auto_exposure ? previous + auto_exposure_target - measure : exposure   
 target = clamp(target, exposure_minimum, exposure_maximum)                                  0x8216b4b8
 r      = min(exposure_rate, 0.05 * |stops - target|)                                         0x8216b4b8
 stops  = (1 - r) * stops + r * target, once a frame                                         0x8216b4b8
+drawn  = stops + (script - stops) * share      a script's `render_exposure`                  0x8216bce0
 g_exposure   = (0.66943 * 2^stops, 2^hdr, 1 / 2^mips, 1 / 2^mips)                           0x8216bce0, 0x8216edb0
 alt   = cfxs.alt_exposure + (stops - cfxs.alt_exposure) * cfxs.alt_exposure_blend          0x8216ae48 (state.0x15c)
 g_alt_exposure = (x, g_exposure.x * x, 0, 0), x = 2^(alt - stops)                         0x8244ccb8
@@ -586,16 +588,13 @@ A global material's own `material_effects` (`foot`) is not converted: Halo 2's a
 ## Not verified
 
 Rolled up in [import.md](import.md), "What's left".
-
-- The disc tests have run only as a Python mirror of the code against the file, not as the Rust tests.
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
 - The camera cluster's setting changes whole at a cluster boundary: retail's blend between settings is not traced. A split-screen game takes the main view's cluster for every view. At most four settings a map; the decal and water families draw none (water takes slot 0 if it draws any), and translated object materials receive the [camera atmosphere](../../engine/native-render/objects/native-objects.md) on scene colour layers. Separate light-volume and sorted transparent draws lack that transfer.
 - That the halogram's `rmdf` names the same shared vertex shaders as `rmsh` (its `o6` read as the extinction).
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
-- Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
+- Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling follows the sorted pass for supported blended BSP materials. Per-material overrides and other passes' cull modes are untraced.
 - Blend (**S**): the blended alpha is written as if `g_exposure.w` were 1; separate alpha blending (0x2e44 bit 1) is taken as off; the sort key is Halo 2's (class 2, the bounds' centre), not Halo 3's own transparent sort, which is not traced. Glass takes the atmosphere as the standard family does (slot 195), before its alpha scales the colour.
-- `g_alt_exposure`: the settings and the formula are retail's; a Guardian imported before the alt settings were read draws self-illumination at 1 until it is imported again.
 - To the screen (**S**): the LDR target's format and whether the hardware ungammas the composite's fetch are not traced; the composite is taken to read it linear (the depth-of-field variant squares it under `ldr_gamma2`, the plain one does not). The frame takes the curve's output as `sqrt`, as the LDR target under `ldr_gamma2`; retail's front buffer format and `gamma_correct`'s path (`c^(1/1.95)`) are not traced. The hue and saturation matrix is taken as the identity with no screen effect (its TLS block at `r13 + 0x21c` is not read). No bloom.
 - The alpha test's reference (**S**): in the render state, not the ucode; taken as 0.5.

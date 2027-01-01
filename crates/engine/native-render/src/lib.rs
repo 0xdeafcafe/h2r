@@ -62,6 +62,7 @@ pub mod weather_quad;
 pub mod cinematic_gpu;
 #[cfg(feature = "gpu")]
 pub mod cloud_cover;
+pub mod scripted_exposure;
 #[cfg(feature = "gpu")]
 pub mod clouds;
 #[cfg(feature = "gpu")]

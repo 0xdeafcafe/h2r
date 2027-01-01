@@ -1,8 +1,8 @@
 //! The host builtins that drive the renderer (`hs::HOST_BUILTINS`;
 //! docs/formats/hs/haloscript.md, "Host builtins"): `sun_set`, `sun_sweep`,
 //! `sun_strength`, `sun_reset`, `time_of_day_set`, `time_of_day_speed`,
-//! `time_of_day_fade`, `time_of_day_get`, `cloud_cover_set` and
-//! `cloud_cover_fade`. They have no evaluator in the guest, so
+//! `time_of_day_fade`, `time_of_day_get`, `cloud_cover_set`,
+//! `cloud_cover_fade`, `render_exposure` and `render_exposure_fade_out`. They have no evaluator in the guest, so
 //! the VM runs them here, bound by name as `sim_script::Native`s
 //! ([`natives`]), never through the engine adapter.
 //!
@@ -40,6 +40,10 @@ pub enum SunCall {
     CoverSet(f32),
     /// `(cloud_cover_fade <coverage> <seconds>)`.
     CoverFade { coverage: f32, seconds: f32 },
+    /// `(render_exposure <stops> <seconds>)`.
+    Exposure { stops: f32, seconds: f32 },
+    /// `(render_exposure_fade_out <seconds>)`.
+    ExposureRelease(f32),
 }
 
 /// What the game installs to answer a [`SunCall`].
@@ -136,6 +140,14 @@ pub fn natives() -> Natives {
             dispatch(SunCall::CoverFade { coverage: c.arguments[0].real(), seconds: c.arguments[1].real() });
             Ok(Cell::ZERO)
         }))
+        .with(Native::new("render_exposure", |_, c| {
+            dispatch(SunCall::Exposure { stops: c.arguments[0].real(), seconds: c.arguments[1].real() });
+            Ok(Cell::ZERO)
+        }))
+        .with(Native::new("render_exposure_fade_out", |_, c| {
+            dispatch(SunCall::ExposureRelease(c.arguments[0].real()));
+            Ok(Cell::ZERO)
+        }))
         .with(Native::new("time_of_day_get", |_, _| Ok(Cell::from_real(time_now()))))
 }
 
@@ -198,6 +210,12 @@ mod tests {
         let (a, b) = (real(&mut t, 0.9), real(&mut t, 10.0));
         let cfade = t.call(index("cloud_cover_fade"), "cloud_cover_fade", VOID, &[a, b]);
         t.script("cfade", 0, VOID, cfade);
+        let (a, b) = (real(&mut t, -0.7), real(&mut t, 1.2));
+        let eset = t.call(index("render_exposure"), "render_exposure", VOID, &[a, b]);
+        t.script("eset", 0, VOID, eset);
+        let a = real(&mut t, 0.5);
+        let eback = t.call(index("render_exposure_fade_out"), "render_exposure_fade_out", VOID, &[a]);
+        t.script("eback", 0, VOID, eback);
         let scenario = t.scenario();
         catalog.observe(&scenario).unwrap();
         let image = VmImage::without_stubs();
@@ -227,6 +245,8 @@ mod tests {
             SunCall::TimeFade { hours: 18.0, seconds: 20.0 },
             SunCall::CoverSet(0.4),
             SunCall::CoverFade { coverage: 0.9, seconds: 10.0 },
+            SunCall::Exposure { stops: -0.7, seconds: 1.2 },
+            SunCall::ExposureRelease(0.5),
         ];
         assert_eq!(seen.len(), want.len());
         for w in want {
