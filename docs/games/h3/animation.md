@@ -218,7 +218,7 @@ Whoever can talk stands on a graph called `lipsync`, found through the inheritan
 | `dervish`, on `elite`'s graph | the Arbiter | 16 | 4: the mandibles |
 | `masterchief`, `grunt`, `jackal` | | | no `lipsync` graph |
 
-Which frame is which phoneme is worked out from the jaw, not read ([evidence](notes/2027-01-01-mouths-evidence.md)).
+Which frame is which phoneme is worked out from the jaw, not read ([evidence](notes/2026-12-05-sound-evidence.md#mouths-2027-01-01)).
 
 In play, `characters::add_face` gives the graph two clips by the names Halo 2 looks them up by (`0x10dbc0`). `mouth_closed` is the resting face, and `phonemes` has a phoneme a frame, then none, then a blink, which Halo 2 plays from frame 17. The line's facial sequence drives them ([sound.md](sound.md#mouths)). The moods are left out.
 
