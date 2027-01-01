@@ -291,7 +291,8 @@ impl Play {
             }
             let open = m.f32(addr + live_telemetry::layout::DEVICE_POSITION)?;
             let moving = self.devices.insert(id, open).is_some_and(|was| (was - open).abs() > MOVES);
-            self.sight.doors.push(Door { id: format!("door {id:x}"), at, open, moving });
+            let locked = m.f32(addr + live_telemetry::layout::DEVICE_POWER)? <= 0.0;
+            self.sight.doors.push(Door { id: format!("door {id:x}"), at, open, moving, locked });
         }
         Ok(())
     }

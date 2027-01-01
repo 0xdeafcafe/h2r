@@ -69,6 +69,9 @@ struct Play {
     brain: Journey,
     s: Sight,
     presses: u32,
+    /// The legs take the shortest way, whatever is shut on it, as the game's
+    /// do.
+    blind: bool,
 }
 
 impl Play {
@@ -85,6 +88,7 @@ impl Play {
             brain: Journey::new(hints),
             s,
             presses: 0,
+            blind: false,
         }
     }
 
@@ -95,6 +99,7 @@ impl Play {
             at,
             open: 0.0,
             moving: false,
+            locked: false,
         });
         self
     }
@@ -136,7 +141,7 @@ impl Play {
             let Some(end) = self.grid.on(goal) else {
                 return;
             };
-            let back = Reach::from(&self.grid, goal, &|c| shut.contains(&c));
+            let back = Reach::from(&self.grid, goal, &|c| !self.blind && shut.contains(&c));
             let Some(here) = self.grid.on(self.s.at) else {
                 return;
             };
@@ -145,7 +150,7 @@ impl Play {
             } else {
                 let mut around = Vec::new();
                 self.grid.next(here, &mut around);
-                around.retain(|c| !shut.contains(c));
+                around.retain(|c| self.blind || !shut.contains(c));
                 let Some(next) = around
                     .into_iter()
                     .filter_map(|c| back.to(&self.grid, self.grid.middle(c)))
@@ -153,6 +158,9 @@ impl Play {
                 else {
                     return;
                 };
+                if self.grid.on(next.0).is_some_and(|c| shut.contains(&c)) {
+                    return;
+                }
                 next.0
             }
         };
@@ -303,6 +311,7 @@ fn it_stands_still_on_a_lift_that_moves() {
         at: p.s.at,
         open: 0.1,
         moving: true,
+        locked: false,
     });
     p.s.climbing = true;
     p.s.tick += 1;
@@ -481,4 +490,17 @@ fn to_and_fro_between_two_structures_is_getting_nowhere() {
         j.step(&s, &ground);
     }
     assert!(j.report().quiet_ticks > 80, "{}", j.report().quiet_ticks);
+}
+
+#[test]
+fn it_leads_its_legs_round_a_door_that_stays_shut() {
+    // With power the door has to stop it once; without, it goes round at once.
+    for (locked, seconds) in [(true, 30), (false, 90)] {
+        let mut p = Play::new(&["S..D..T", ".     .", "......."], true);
+        p.blind = true;
+        p.door("sealed").s.doors[0].locked = locked;
+        let at = p.grid.find(b'T');
+        p.s.hints.push(Hint { name: "pods".into(), at, spots: vec![at], inside: false, order: None });
+        assert!(p.play(seconds, |_, _| {}, |p| p.at(b'T')), "locked {locked}: at {:?}", p.s.at);
+    }
 }

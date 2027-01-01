@@ -52,6 +52,8 @@ const HOLD: u32 = 45;
 const THRESHOLD: f32 = 1.5;
 /// This near a door it stands against it.
 const AGAINST: f32 = 2.5;
+/// A way round this much longer is better than one by a door with no power.
+const ROUND: f32 = 60.0;
 /// A door this near stands in the way.
 const DOORWAY: f32 = 5.0;
 /// A floor under it that moves this far away at most carries it.
@@ -204,6 +206,11 @@ struct Aim {
     still: u32,
     replanned: bool,
     pressed: u32,
+    /// The way round a door that stays shut: the point to walk to now, how
+    /// far is left of it, and when it was last looked at.
+    lead: Option<Vec3>,
+    left: Option<f32>,
+    led_at: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -367,8 +374,11 @@ impl Journey {
         if self.aim.as_ref().is_some_and(|a| a.kind == Kind::Lift) {
             self.finish();
         }
+        self.guide(s, ground);
         let was = self.aim.clone();
         let (goal, replan, press) = self.follow(s);
+        let lead = self.aim.as_ref().and_then(|a| a.lead);
+        let goal = goal.map(|goal| lead.unwrap_or(goal));
         if let (Some(was), None) = (&was, &self.aim) {
             self.learn(was, s, ground);
         }
@@ -386,8 +396,9 @@ impl Journey {
                 self.think_at = s.tick + SECOND / 2;
             }
         }
+        self.guide(s, ground);
         Do {
-            goal: self.aim.as_ref().map(|a| a.goal),
+            goal: self.aim.as_ref().map(|a| a.lead.unwrap_or(a.goal)),
             replan: false,
             press,
         }
@@ -533,7 +544,7 @@ impl Journey {
         let Some(aim) = &mut self.aim else {
             return (None, false, false);
         };
-        let d = apart(s.at, aim.goal);
+        let d = aim.left.unwrap_or_else(|| apart(s.at, aim.goal));
         let there = across(s.at, aim.goal) <= REACHED && (s.at[2] - aim.goal[2]).abs() <= LEVEL;
         let waited = s.tick.saturating_sub(aim.since);
         if d < aim.best - NEARER {
@@ -628,18 +639,53 @@ impl Journey {
         (Some(aim.goal), replan, false)
     }
 
+    /// How far all the ground is from here: round the doors that stopped it,
+    /// and rather not by one that has no power.
+    fn reach(&self, s: &Sight, ground: &dyn Ground) -> Reach {
+        let shut = |by: &dyn Fn(&Door) -> bool| -> Vec<Vec3> {
+            s.doors.iter().filter(|d| d.shut() && by(d)).map(|d| d.at).collect()
+        };
+        let barred = shut(&|d| self.barred.contains(&d.id));
+        let locked = shut(&|d| d.locked);
+        let held = |doors: &[Vec3], c: u32| doors.iter().any(|&d| bars(d, s.at, ground.middle(c)));
+        Reach::over(
+            ground,
+            s.at,
+            &|c| self.walls.contains(&c) || held(&barred, c),
+            &|c| if held(&locked, c) { ROUND } else { 0.0 },
+        )
+    }
+
+    /// Who walks for it takes the shortest way, and knows nothing of doors.
+    /// While one could be in the way it is led along this one's.
+    fn guide(&mut self, s: &Sight, ground: &dyn Ground) {
+        let Some(aim) = &self.aim else { return };
+        let there = aim.lead.is_some_and(|lead| across(s.at, lead) <= REACHED);
+        if !there && aim.led_at.is_some_and(|at| s.tick.saturating_sub(at) < SECOND) {
+            return;
+        }
+        let in_the_way = |d: &Door| d.shut() && (d.locked || self.barred.contains(&d.id));
+        let led = s.riding.is_none() && ground.ready() && s.doors.iter().any(in_the_way);
+        let way = led.then(|| {
+            let reach = self.reach(s, ground);
+            let (goal, left) = reach.to(ground, aim.goal)?;
+            Some((reach.lead(ground, s.at, goal), left))
+        });
+        let (lead, left) = match way.flatten() {
+            Some((lead, left)) => (lead, Some(left)),
+            None => (None, None),
+        };
+        let Some(aim) = &mut self.aim else { return };
+        if left.is_some() != aim.left.is_some() {
+            // What is left is counted another way.
+            aim.best = f32::INFINITY;
+        }
+        (aim.lead, aim.left, aim.led_at) = (lead, left, Some(s.tick));
+    }
+
     /// Weighs what there is to do and takes the best of it.
     fn choose(&mut self, s: &Sight, ground: &dyn Ground) {
-        let barred: Vec<Vec3> = s
-            .doors
-            .iter()
-            .filter(|d| d.shut() && self.barred.contains(&d.id))
-            .map(|d| d.at)
-            .collect();
-        let reach = Reach::from(ground, s.at, &|c| {
-            self.walls.contains(&c)
-                || barred.iter().any(|&d| bars(d, s.at, ground.middle(c)))
-        });
+        let reach = self.reach(s, ground);
         let mut best: Option<(f32, Kind, String, Vec3, Vec3, bool)> = None;
         // `worth` against the way there. A place the level names is worth
         // walking across it for. Ground is taken as it comes.
@@ -845,6 +891,9 @@ impl Journey {
             still: 0,
             replanned: false,
             pressed: 0,
+            lead: None,
+            left: None,
+            led_at: None,
         });
     }
 

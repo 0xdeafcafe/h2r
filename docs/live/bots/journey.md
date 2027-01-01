@@ -80,6 +80,10 @@ Getting somewhere means new ground, a save, a wait never seen before, a door
 open for the first time, another structure or fewer enemies. A door that
 opens and shuts, or two scripts that take turns, don't count.
 
+Its legs take the shortest way and know nothing of doors. While a door that
+stopped it, or one without power, is shut anywhere, it gives them a point on
+its own way round and not the aim itself (`Journey::guide`).
+
 An aim that gets no nearer for 8 seconds has its way planned again, and 8
 seconds later it rests for 30 seconds or more. A shut door beside it then
 counts as a wall until it opens. With nothing left it searches the same

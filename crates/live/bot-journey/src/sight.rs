@@ -19,6 +19,8 @@ pub struct Door {
     pub open: f32,
     /// It moved since the tick before.
     pub moving: bool,
+    /// It has no power: it opens for nobody until a script says so.
+    pub locked: bool,
 }
 
 impl Door {
