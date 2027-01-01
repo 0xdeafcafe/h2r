@@ -365,6 +365,8 @@ pub struct Mind {
     recovering: bool,
     /// [`Mind::go`] gave up on the goal this tick.
     gave_up: bool,
+    /// What [`Mind::go`] last made of the way, for the bot's status.
+    pub(crate) steer: Option<crate::stats::Steer>,
     /// [`Mind::go`] ran this tick.
     navigated: bool,
     /// The teabag layer (§3.5).
@@ -545,6 +547,7 @@ impl Mind {
             errands: Default::default(),
             recovering: false,
             gave_up: false,
+            steer: None,
             navigated: false,
             emote: crate::emote::Emoter::new(crate::emote::DEFAULT_TAUNT, seed ^ 0x7ea_ba6),
             vehicles: Default::default(),
@@ -2055,6 +2058,12 @@ impl Mind {
         self.go_until::<false>(at, goal, tick, map, pad, bodies)
     }
 
+    /// Notes what was made of the way ([`crate::stats::Steer`]).
+    fn steered(&mut self, why: &'static str, path: [f32; 2], push: [f32; 2]) {
+        let waypoint = self.follower.as_ref().and_then(Follower::waypoint);
+        self.steer = Some(crate::stats::Steer { why, level: self.stuck.level.name(), path, push, waypoint });
+    }
+
     /// A precise order leaves the final arrival check to its caller.
     fn go_until<const PRECISE: bool>(
         &mut self,
@@ -2067,6 +2076,7 @@ impl Mind {
     ) -> Option<Walk> {
         self.navigated = true;
         if let Some(walk) = self.hop_out(at, goal, map, pad) {
+            self.steered("hop", walk.face, walk.walk);
             return Some(walk);
         }
         // Orders on freshly published terrain can lie far outside the
@@ -2131,7 +2141,10 @@ impl Mind {
                     // the path at the nearest point on it, and that is not
                     // a new goal.
                     self.follower = path.map(|p| Follower::new(p, u64::from(tick)).toward(goal));
-                    self.follower.as_ref()?;
+                    if self.follower.is_none() {
+                        self.steered("no_path", [0.0; 2], [0.0; 2]);
+                        return None;
+                    }
                 } else if !committed && !self.foot_refresh {
                     self.foot_plan.idle();
                 }
@@ -2151,6 +2164,7 @@ impl Mind {
                         self.gave_up = true;
                     }
                     self.follower = None;
+                    self.steered("new_path", s.dir, [0.0; 2]);
                     return (!done).then_some(Walk::straight([0.0, 0.0]));
                 }
                 if s.crouch {
@@ -2161,11 +2175,9 @@ impl Mind {
                         pad.buttons.set(JUMP, true);
                     }
                     self.stuck.reset();
-                    let dir = if f.committed() || crate::moves::headroom(m, at, s.dir) {
-                        s.dir
-                    } else {
-                        [0.0; 2]
-                    };
+                    let clear = f.committed() || crate::moves::headroom(m, at, s.dir);
+                    let dir = if clear { s.dir } else { [0.0; 2] };
+                    self.steered(if clear { "link" } else { "no_headroom" }, s.dir, dir);
                     return Some(Walk::straight(dir));
                 }
                 (s.dir, f.waypoint(), f.pace(at), s.jump)
@@ -2175,6 +2187,7 @@ impl Mind {
         if u.repath {
             self.follower = None;
             self.gave_up = true;
+            self.steered("given_up", dir, [0.0; 2]);
             return Some(Walk::straight([0.0, 0.0]));
         }
         if u.crouch {
@@ -2218,6 +2231,7 @@ impl Mind {
         {
             walk = [0.0; 2];
         }
+        self.steered(if walk == [0.0; 2] { "unsafe_step" } else { "path" }, dir, walk);
         Some(Walk {
             walk: if sidestep.is_some() || jumping {
                 walk

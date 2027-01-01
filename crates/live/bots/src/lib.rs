@@ -562,6 +562,7 @@ impl Brain {
         let throwing = pad.left_trigger > 0.5 && self.mind.grenade.pressing_trigger();
         self.combat
             .decision(tick, p, self.mind.doing, pad, throwing);
+        self.combat.steered(self.mind.steer);
         let reports = self.mind.decisions.supply_reports(p);
         self.outbox.tick = tick;
         self.outbox.report = self.mind.decisions.report.map(|mut call| {

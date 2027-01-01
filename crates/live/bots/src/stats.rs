@@ -96,6 +96,24 @@ pub struct CombatStats {
     pub sight: Option<&'static str>,
     /// The guest address whose read failed, for `read_fault`.
     pub sight_fault: Option<u32>,
+    /// How its feet were last steered towards a place.
+    pub steer: Option<Steer>,
+}
+
+/// One tick of walking to a place, and what held it where it did not.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Steer {
+    /// `path`, `link` (a jump, drop or ladder under way), `hop` (out of a
+    /// notch), `no_path`, `new_path` (the last one ended here), `given_up`,
+    /// `unsafe_step` (no ground that way: it stands) or `no_headroom`.
+    pub why: &'static str,
+    /// How far it has got with freeing itself (`stuck::Level`).
+    pub level: &'static str,
+    /// The way the path leads, and the way it pushes.
+    pub path: [f32; 2],
+    pub push: [f32; 2],
+    /// The path's next point.
+    pub waypoint: Option<[f32; 3]>,
 }
 
 /// What a brain's read of the guest found of the bot itself.
@@ -187,6 +205,11 @@ impl Recorder {
         self.last_arms = arms;
         self.view.weapon = held.map(|g| g.def);
         self.view.weapon_role = held.map(|g| role_name(g.role()));
+    }
+
+    /// How the mind steered its feet.
+    pub fn steered(&mut self, steer: Option<Steer>) {
+        self.view.steer = steer;
     }
 
     pub fn decision(

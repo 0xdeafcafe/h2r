@@ -387,3 +387,14 @@ Moved to [bots-stages-late.md](bots-stages-late.md).
 ## 10.1 Library surface (for the agent API)
 
 Moved to [bots-stages-late.md](bots-stages-late.md).
+
+### Why a bot stands still
+
+`player.bot_status` gives the brain's last step towards a place as `brain.steer` (`bots::stats::Steer`): `why`, the `level` of its unsticking, the way the `path` leads, the way it does `push`, and the next `waypoint`.
+
+| `why` | What it means |
+|---|---|
+| `path`, `link` | it walks its path, or takes a jump, drop or ladder of it |
+| `unsafe_step`, `no_headroom` | the walking map has no ground that way, or nothing to stand up under: it stands |
+| `no_path`, `new_path`, `given_up` | nothing leads there, the last path ended here, or unsticking failed |
+| `hop` | it runs up and jumps out of a place off the walking map (`bots::stuck::trap`) |

@@ -14,9 +14,12 @@ pub const TRAP_RADIUS: f32 = 1.0;
 /// ...for this many ticks of wanting to be elsewhere (8 s): longer than the
 /// whole of [`super::Level`]'s escalation, twice.
 pub const TRAP_TICKS: u32 = 240;
-/// One hop: a jump and the way through the air.
-pub const HOP_TICKS: u32 = 30;
-/// Jump is pressed this many ticks at the start of a hop.
+/// One hop: a few steps, a jump and the way through the air.
+pub const HOP_TICKS: u32 = 38;
+/// The steps before the jump. Halo 3's Chief hardly moves in the air unless
+/// he was walking when he left the ground.
+const RUN_UP: u32 = 8;
+/// Jump is pressed this many ticks after them.
 const PRESS_TICKS: u32 = 3;
 /// The turns from the way it wants to go, the nearest first.
 const TURNS: [f32; 8] = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0];
@@ -76,7 +79,7 @@ impl Trap {
             return None;
         };
         self.hop = Some((turn, tick));
-        Some(Hop { dir, jump: tick < PRESS_TICKS })
+        Some(Hop { dir, jump: (RUN_UP..RUN_UP + PRESS_TICKS).contains(&tick) })
     }
 }
 

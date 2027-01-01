@@ -89,6 +89,18 @@ pub enum Level {
 }
 
 impl Level {
+    /// Its name in the bot's status.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Moving => "moving",
+            Level::Sidestep => "sidestep",
+            Level::Jump => "jump",
+            Level::CrouchJump => "crouch_jump",
+            Level::Duck => "duck",
+            Level::Repath => "repath",
+        }
+    }
+
     fn next(self) -> Level {
         match self {
             Level::Moving => Level::Sidestep,
