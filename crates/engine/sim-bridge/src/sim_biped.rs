@@ -231,7 +231,16 @@ pub struct BipedCalls {
     /// Whether the collision queries take the objects a placed biped must
     /// not pass ([`BipedHost::step_solid_objects`]).
     solid: bool,
+    /// The faces round the biped's spheres, for as long as its step runs.
+    gathered: Vec<faces::Gathered>,
 }
+
+/// How far past a sphere the faces round it are listed: the rounds of its
+/// sweep and the pill's moves in a tick stay inside.
+const GATHER_ROOM: f32 = 0.15;
+/// The two coordinates a face's corners are laid on, by its axis and side:
+/// three words a row, the first two read.
+const FACE_AXES: u32 = 0x0044_0b94;
 
 /// The query bit that rejects an object whose body state bit 22 is clear
 /// (`0x16b500`'s mask, `sim_collision` `accepts`): bipeds, machines and the
@@ -302,7 +311,7 @@ impl BipedCalls {
     /// the outer entry's `ESP` and its own frames.
     pub fn nested(cx: Cx, entry: u32, object: u32) -> Self {
         let table = UpdateObjects::new(&cx);
-        Self { cx, top: entry, held: 0, table, object, stores: None, solid: false }
+        Self { cx, top: entry, held: 0, table, object, stores: None, solid: false, gathered: Vec::new() }
     }
 
     /// The lowest byte of the frames this host holds.
@@ -350,6 +359,49 @@ impl BipedCalls {
         let args = [self.ray_flags(), s.at(0), s.at(0x10), self.object, self.held_child(), hit];
         let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args(args));
         (self.go(label, g).await.eax as u8 != 0).then_some(hit)
+    }
+
+    /// The nearest surface from the faces listed once round the biped
+    /// ([`faces`]), the list kept for its other spheres and rounds. The outer
+    /// `None` when the level has more faces there than the query lists.
+    async fn nearest_face(&mut self, center: [f32; 3], reach: f32, direction: [f32; 3]) -> Option<Option<[f32; 3]>> {
+        let flags = self.ray_flags();
+        let at = match self.gathered.iter().position(|g| g.covers(flags, center, reach)) {
+            Some(at) => at,
+            None => {
+                let gathered = self.gather(flags, center, reach + GATHER_ROOM).await;
+                self.gathered.push(gathered);
+                self.gathered.len() - 1
+            }
+        };
+        let faces = self.gathered[at].faces.as_deref()?;
+        Some(faces::nearest(faces, center, reach, direction))
+    }
+
+    /// The volume query `16a440` round a ball: flags, the centre, the
+    /// radius, two words it does not use here, the two objects it ignores and
+    /// its block.
+    async fn gather(&mut self, flags: u32, center: [f32; 3], radius: f32) -> faces::Gathered {
+        let s = self.scratch(0x20 + faces::BLOCK);
+        let block = s.at(0x20);
+        self.put(s.at(0), &vector_frame::<0x20>(&[center]));
+        self.put(block, &[0; 2 * faces::COUNTS]);
+        let args = [flags, s.at(0), radius.to_bits(), 0, 0, self.object, self.held_child(), block];
+        let g = s.below(GuestCall::new(points::COLLISION_VOLUME_QUERY.base).ebx(0).esi(0).edi(0).args(args));
+        self.go("biped step faces 16a440", g).await;
+        let counts: [usize; faces::COUNTS] = [0, 2, 4].map(|o| usize::from(self.read16(block + o)));
+        let full = counts.iter().any(|&n| n >= faces::MOST);
+        let read = (!full).then(|| {
+            let at = block + faces::FACES_AT;
+            let records = self.cx.read(|m| m.bytes(at, counts[2] * faces::FACE));
+            records.unwrap_or_else(|e| panic!("biped: read faces at {at:#x}: {e:?}"))
+        });
+        let axes = |axis: u16, side: u8| {
+            let row = FACE_AXES.wrapping_add((u32::from(axis) * 2 + u32::from(side)) * 6);
+            (axis < 3 && side < 2).then(|| [row, row + 2].map(|a| usize::from(self.read16(a))))
+        };
+        let faces = read.map(|r| r.chunks_exact(faces::FACE).filter_map(|r| faces::Face::of(r, axes)).collect());
+        faces::Gathered { flags, center, radius, faces }
     }
 
     /// A link of object `raw`, none when the table holds no such object.
@@ -501,6 +553,7 @@ impl FrameHost for BipedCalls {
     }
 }
 
+mod faces;
 mod surface;
 
 impl BipedHost for BipedCalls {
@@ -900,6 +953,9 @@ impl BipedHost for BipedCalls {
     }
 
     async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, direction: [f32; 3]) -> Option<[f32; 3]> {
+        if let Some(found) = self.nearest_face(center, radius, direction).await {
+            return found;
+        }
         // The sphere contact query `16a8e0` (a guest callout, as the light
         // link's: `entry/live_in/table.rs` has it): flags, the centre, the
         // radius, the object it ignores, none, a point out at `+10` and a
@@ -1207,6 +1263,7 @@ pub(crate) const CALLS: &[u32] = &[
     ACTOR_SPEED,
     points::SIM_COLLISION_QUERY.base,
     points::COLLISION_SPHERE_CONTACT.base,
+    points::COLLISION_VOLUME_QUERY.base,
     STUCK_REPORT,
     WORLD_MATRIX,
     PHYSICS_PREPARE,
