@@ -256,6 +256,10 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
 fn length(a: [f32; 3]) -> f32 {
     dot(a, a).sqrt()
 }
@@ -516,6 +520,32 @@ pub async fn slide<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> 
     slide_over(host, hulls, &start, delta).await.0
 }
 
+/// What is left of the move `left` at a face of `normal`, having met the
+/// faces `met` before it: the part along the face. Where that runs back into
+/// one of those, the part along the crease between the two: in a notch
+/// between two rocks a pill that took the faces by turns went nowhere.
+fn past(left: [f32; 3], normal: [f32; 3], met: &[Hit]) -> [f32; 3] {
+    let along = sub(left, scale(normal, dot(left, normal)));
+    let into = |v: [f32; 3], n: [f32; 3]| dot(v, n) < -INTO * length(v);
+    let Some(other) = met.iter().find(|h| into(along, h.normal)) else { return along };
+    let crease = cross(other.normal, normal);
+    let long = dot(crease, crease);
+    if long < 1e-6 {
+        return [0.0; 3];
+    }
+    let along = scale(crease, dot(left, crease) / long);
+    if met.iter().any(|h| into(along, h.normal)) { [0.0; 3] } else { along }
+}
+
+/// Whether `pill`, over no floor, is held up all the same: the faces it is
+/// caught between let it sink no further. The original's character body asks
+/// the same way, so its player walks and jumps out of a notch.
+async fn held<H: BipedHost>(host: &mut H, pill: &Pill) -> bool {
+    let hulls = host.step_hulls();
+    let (moved, _) = slide_over(host, hulls, pill, [0.0, 0.0, -GROUND_MARGIN]).await;
+    moved.hits.len() > 1 && length(sub(moved.pill.bottom, pill.bottom)) < 0.1 * GROUND_MARGIN
+}
+
 /// [`slide`] over `hulls`, with the pill where each hit stopped it.
 async fn slide_over<H: BipedHost>(
     host: &mut H,
@@ -542,8 +572,7 @@ async fn slide_over<H: BipedHost>(
         at = at.moved(scale(left, go));
         stops.push(at);
         let rest = 1.0 - hit.fraction;
-        let into = dot(left, hit.normal) * rest;
-        left = [0, 1, 2].map(|i| left[i] * rest - hit.normal[i] * into);
+        left = past(scale(left, rest), hit.normal, &hits);
         hits.push(hit);
     }
     (pill::Moved { pill: at, hits }, stops)
@@ -670,7 +699,13 @@ async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool)
     // step does all its ground fitting through the borrowed structure.
     let contacts = match pill.as_ref().filter(|_| ground) {
         Some(p) => {
-            let found = contacts_of(host, p, GROUND_MARGIN).await;
+            let mut found = contacts_of(host, p, GROUND_MARGIN).await;
+            let falls = core(host, object, ObjectCore::VELOCITY)[2] <= 0.0;
+            let steep = !found.is_empty() && found.iter().all(|c| c.normal[2] < FLOOR);
+            if falls && steep && held(host, p).await {
+                let point = sub(p.bottom, [0.0, 0.0, p.radius]);
+                found.push(pill::Contact { point, normal: [0.0, 0.0, 1.0], gap: 0.0 });
+            }
             Some(Contacts {
                 origin_z: position[2],
                 reference: core(host, object, ObjectCore::UP),
@@ -2051,6 +2086,38 @@ mod tests {
         assert_eq!(moved.hits[0].normal, [-1.0, 0.0, 0.0]);
         near(moved.pill.bottom[0], 1.0 - RADIUS, 2e-3);
         assert!(moved.pill.bottom[1] > 0.4, "the move went on along the wall: y {}", moved.pill.bottom[1]);
+    }
+
+    /// Two slopes that meet in a valley along y, a pill resting on both.
+    fn valley() -> Arc<Vec<Hull>> {
+        let d = 0.6 * RADIUS - RADIUS - pill::SKIN;
+        Arc::new([0.8, -0.8].map(|x| Hull { planes: vec![[x, 0.0, 0.6, d]] }).to_vec())
+    }
+
+    #[test]
+    fn a_pill_in_a_valley_goes_on_along_it() {
+        let mut f = Fake { hulls: Some(valley()), ..Fake::default() };
+        let pill = Pill::upright([0.0; 3], 1.5, RADIUS);
+        let moved = block_on(slide(&mut f, &pill, [0.5, 1.0, -0.2]));
+        let went = sub(moved.pill.bottom, pill.bottom);
+        near(went[0], 0.0, 1e-2);
+        near(went[1], 1.0, 1e-2);
+        near(went[2], 0.0, 1e-2);
+    }
+
+    #[test]
+    fn a_pill_caught_between_two_slopes_stands() {
+        let stands = |rising: f32, hulls: Vec<Hull>| {
+            let (mut f, o) = standing(0.0);
+            f.floor = Some(-100.0);
+            f.hulls = Some(Arc::new(hulls));
+            set_core(&mut f, o, ObjectCore::VELOCITY, [0.0, 0.0, rising]);
+            let found = block_on(prepare(&mut f, o)).expect("prepared").contacts.expect("contacts");
+            found.points.iter().any(|c| c.normal == [0.0, 0.0, 1.0])
+        };
+        assert!(stands(0.0, valley().to_vec()));
+        assert!(!stands(1.0, valley().to_vec()), "it jumps out");
+        assert!(!stands(0.0, valley()[..1].to_vec()), "one slope lets it down");
     }
 
     #[test]
