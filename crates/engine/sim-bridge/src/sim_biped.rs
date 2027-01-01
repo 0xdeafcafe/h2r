@@ -369,7 +369,10 @@ impl BipedCalls {
         let at = match self.gathered.iter().position(|g| g.covers(flags, center, reach)) {
             Some(at) => at,
             None => {
-                let gathered = self.gather(flags, center, reach + GATHER_ROOM).await;
+                let mut gathered = self.gather(flags, center, reach + GATHER_ROOM).await;
+                if gathered.faces.is_none() {
+                    gathered = self.gather(flags, center, reach).await;
+                }
                 self.gathered.push(gathered);
                 self.gathered.len() - 1
             }
@@ -390,7 +393,10 @@ impl BipedCalls {
         let g = s.below(GuestCall::new(points::COLLISION_VOLUME_QUERY.base).ebx(0).esi(0).edi(0).args(args));
         self.go("biped step faces 16a440", g).await;
         let counts: [usize; faces::COUNTS] = [0, 2, 4].map(|o| usize::from(self.read16(block + o)));
-        let full = counts.iter().any(|&n| n >= faces::MOST);
+        let object = self.object;
+        logging::trace!(target: "biped_faces", "{object:#x}: {counts:?} within {radius} of {center:?}");
+        // Its corners and edges are lists of their own, and not read.
+        let full = counts[2] >= faces::MOST;
         let read = (!full).then(|| {
             let at = block + faces::FACES_AT;
             let records = self.cx.read(|m| m.bytes(at, counts[2] * faces::FACE));
