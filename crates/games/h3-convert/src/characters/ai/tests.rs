@@ -46,7 +46,7 @@ fn perception_preserves_state_timings_and_moves_the_source_surprise_distance() {
         set(&mut row, name, Val::Float(t)).unwrap();
     }
     let template = Val::Block(vec![row]);
-    let out = properties(GENERIC, &src, dest, "perception", Some(&template), &mut Vec::new()).unwrap();
+    let out = properties(&src, dest, "perception", Some(&template), &mut Vec::new()).unwrap();
     for (name, t) in timings {
         assert_eq!(out[0].at(name), Some(&Val::Float(t)));
     }
@@ -58,22 +58,22 @@ fn properties_translate_the_source_offsets_and_leave_empty_blocks_inherited() {
     let h2 = Defs::builtin().group(CHAR).unwrap();
     let src = source(7, 123.0);
     let mut lost = Vec::new();
-    let general = properties(GENERIC, &src, h2.child("general").unwrap(), "general", None, &mut lost).unwrap();
+    let general = properties(&src, h2.child("general").unwrap(), "general", None, &mut lost).unwrap();
     assert_eq!(general[0].at("flags"), Some(&Val::Int(4)));
     assert_eq!(general[0].at("actor_type"), Some(&Val::Int(7)));
     assert_eq!(general[0].at("scariness"), Some(&Val::Float(4.0)));
     assert!(lost.iter().any(|s| s.contains("0x280")));
-    let vitality = properties(GENERIC, &src, h2.child("vitality").unwrap(), "vitality", None, &mut lost).unwrap();
+    let vitality = properties(&src, h2.child("vitality").unwrap(), "vitality", None, &mut lost).unwrap();
     assert_eq!(vitality[0].at("body"), Some(&Val::Float(123.0)));
     assert_eq!(vitality[0].at("stun_time_bounds"), Some(&Val::floats(&[2.0, 3.0])));
     assert!(
-        properties(GENERIC, &src, h2.child("look").unwrap(), "look", None, &mut lost)
+        properties(&src, h2.child("look").unwrap(), "look", None, &mut lost)
             .unwrap()
             .is_empty()
     );
     let bad = source(20, f32::NAN);
     for field in ["general", "vitality"] {
-        assert!(properties(GENERIC, &bad, h2.child(field).unwrap(), field, None, &mut lost).is_err());
+        assert!(properties(&bad, h2.child(field).unwrap(), field, None, &mut lost).is_err());
     }
 }
 

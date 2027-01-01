@@ -1991,3 +1991,62 @@ fn an_object_name_finds_its_placement() {
     assert!(src.object_frame(3).is_none(), "no such placement");
     assert!(src.object_frame(-1).is_none() && src.object_frame(9).is_none());
 }
+
+/// A start on a machine stands where the machine is placed, turned with it.
+/// One on a giant stands nowhere, and an empty vehicle is one to place.
+#[test]
+fn a_squad_stands_on_what_it_is_placed_on() {
+    use crate::scenario::squad_starts::{rides, stands};
+    let scnr = h3_map::def::group(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let floats = |v: &[f32]| v.iter().flat_map(|x| x.to_be_bytes()).collect::<Vec<u8>>();
+    let mut mem = Mem::default();
+    let mut root = vec![0u8; scnr.root.size as usize];
+    let turn = std::f32::consts::FRAC_PI_2;
+    for (block, id, at) in [("machines", 7u32, 0x4100_0000u32), ("giants", 8, 0x4200_0000)] {
+        let def = child_def(&scnr.root, block);
+        block_header(&mut root, &scnr.root, block, 1, at);
+        let mut e = vec![0u8; def.size as usize];
+        set(&mut e, def, "unique_id", &id.to_be_bytes());
+        set(&mut e, def, "position", &floats(&[10.0, 0.0, 5.0]));
+        set(&mut e, def, "rotation", &floats(&[turn, 0.0, 0.0]));
+        mem.0.insert(at, e);
+    }
+    let frames = child_def(&scnr.root, "reference_frames");
+    block_header(&mut root, &scnr.root, "reference_frames", 2, 0x4300_0000);
+    for (i, id) in [7u32, 8].into_iter().enumerate() {
+        let mut e = vec![0u8; frames.size as usize];
+        set(&mut e, frames, "unique_id", &id.to_be_bytes());
+        mem.0.insert(0x4300_0000 + i as u32 * frames.size, e);
+    }
+    let squads = child_def(&scnr.root, "squads");
+    let teams = child_def(squads, "fire_teams");
+    let starts = child_def(teams, "starting_locations");
+    block_header(&mut root, &scnr.root, "squads", 1, 0x4400_0000);
+    let mut squad = vec![0u8; squads.size as usize];
+    block_header(&mut squad, squads, "fire_teams", 1, 0x4500_0000);
+    let mut team = vec![0u8; teams.size as usize];
+    block_header(&mut team, teams, "starting_locations", 3, 0x4600_0000);
+    set(&mut team, teams, "character_type_index", &(-1i16).to_be_bytes());
+    set(&mut team, teams, "vehicle_type_index", &(-1i16).to_be_bytes());
+    // Who, in what, and on what: a body on the machine, one on the giant,
+    // and nobody in a vehicle on the ground.
+    for (i, (who, what, on)) in [(0i16, -1i16, 0i16), (0, -1, 1), (-1, 2, -1)].into_iter().enumerate() {
+        let mut e = vec![0u8; starts.size as usize];
+        set(&mut e, starts, "position", &floats(&[1.0, 0.0, 2.0]));
+        for (field, v) in [("character_type_index", who), ("vehicle_type_index", what), ("reference_frame_index", on)] {
+            set(&mut e, starts, field, &v.to_be_bytes());
+        }
+        mem.0.insert(0x4600_0000 + i as u32 * starts.size, e);
+    }
+    mem.0.extend([(0x4000_0000, root), (0x4400_0000, squad), (0x4500_0000, team)]);
+    let scenario = h3_map::tag::read_root(&mut mem, h3_map::TagId::new(0, 0), 0x4000_0000, scnr).unwrap().root;
+    let placed = &scenario.block("squads").unwrap()[0].block("fire_teams").unwrap()[0];
+    let placed = placed.block("starting_locations").unwrap();
+
+    let (at, [yaw, _]) = stands(&scenario, &placed[0]).unwrap();
+    assert!(at.iter().zip([10.0, 1.0, 7.0]).all(|(a, b)| (a - b).abs() < 1e-5), "{at:?}");
+    assert!((yaw - turn).abs() < 1e-5);
+    assert_eq!(stands(&scenario, &placed[1]), None, "a giant walks");
+    let rides = rides(&scenario);
+    assert_eq!(rides.iter().map(|r| (r.at, r.vehicle, r.position)).collect::<Vec<_>>(), [([0, 0, 2], 2, [1.0, 0.0, 2.0])]);
+}

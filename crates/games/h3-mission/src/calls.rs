@@ -6,7 +6,7 @@
 //! place for. Whatever is in none of them is a stub too, and counted by
 //! name the same.
 
-use h3_map::campaign::scripts::{Expr, Kind};
+use h3_map::campaign::scripts::Expr;
 use hs::casts::types;
 
 use crate::films;

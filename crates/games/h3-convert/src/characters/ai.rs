@@ -254,7 +254,6 @@ fn variants<R: Read + Seek>(
 // the parent's properties. Only identically named numeric fields in the
 // two schemas correspond. In particular H3 scariness moved from +8 to +14.
 fn properties(
-    role: &str,
     src: &Struct,
     def: &StructDef,
     field: &str,
@@ -459,7 +458,7 @@ fn convert<R: Read + Seek>(
     let variants = variants(map, src, model.as_deref(), def.child("variants").expect("H2 variants"), lost)?;
     set(&mut root, "variants", Val::Block(variants))?;
     for field in ["general", "vitality", "placement", "perception", "look", "ready"] {
-        let rows = properties(path, src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
+        let rows = properties(src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
         set(&mut root, field, Val::Block(rows))?;
     }
     let vehicles = driving(map, prefix, src, def.child("vehicles").expect("H2 vehicles"), root.at("vehicles"), units, lost)?;
