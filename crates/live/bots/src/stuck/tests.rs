@@ -79,6 +79,20 @@ fn it_escalates_one_step_a_window() {
 }
 
 #[test]
+fn after_a_repath_it_ducks_for_a_while() {
+    let mut s = Stuck::new();
+    let before = stay(&mut s, [0.0; 3], 0, WINDOW);
+    assert!(before.iter().all(|(_, u)| !u.crouch));
+    stay(&mut s, [0.0; 3], WINDOW, 4 * WINDOW + 1);
+    // Under the door it goes on, crouched until it is well through.
+    let crouched = (1..2 * DUCK_TICKS).filter(|&t| {
+        let at = [t as f32 * 0.03, 0.0, 0.0];
+        s.step(4 * WINDOW + t, at, Some(EAST), Some(WALL), Some(GOAL)).crouch
+    });
+    assert_eq!(crouched.count() as u32, DUCK_TICKS - 1);
+}
+
+#[test]
 fn the_sidesteps_alternate() {
     let mut s = Stuck::new();
     let at = [0.0; 3];

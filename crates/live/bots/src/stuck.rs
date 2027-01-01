@@ -24,6 +24,9 @@
 //! ([`BLOCK_AHEAD`]), where it could not get past, is blacklisted with the
 //! waypoint so the new way avoids it if one can.
 //!
+//! A way that is low needs none of those but a bent back, so it walks the
+//! first [`DUCK_TICKS`] after a repath crouched.
+//!
 //! Off the walking map none of that may move it: [`trap`] hops out.
 
 use crate::brain::Vec3;
@@ -57,6 +60,10 @@ pub const JUMP_TICKS: u32 = 3;
 /// A window's repath also blacklists the point this far ahead of the bot
 /// along the way it wanted to go: where it could not get past.
 pub const BLOCK_AHEAD: f32 = 0.5;
+
+/// How long it walks crouched after a repath (2 s): under a half-shut door,
+/// where neither a jump nor a step aside leads on.
+pub const DUCK_TICKS: u32 = 60;
 
 /// How far along the escalation the bot is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -112,6 +119,8 @@ pub struct Stuck {
     /// The level it last got free at, and when: stuck again within
     /// [`RELAPSE_TICKS`] carries on from there.
     relapse: Option<(Level, u32)>,
+    /// It walks crouched until then.
+    duck: Option<u32>,
     /// Held in one place whatever it tries.
     pub trap: trap::Trap,
     /// How many times it has had to repath (for logs and tests).
@@ -263,6 +272,7 @@ impl Stuck {
                 self.blacklist(w, tick);
             }
             self.repaths += 1;
+            self.duck = Some(tick.wrapping_add(DUCK_TICKS));
             self.relapse = None;
             if give_up_goal {
                 self.reset();
@@ -293,8 +303,9 @@ impl Stuck {
 
         let in_step = tick.wrapping_sub(self.since);
         let s = self.side;
+        self.duck = self.duck.filter(|&until| !reached(tick, until));
         match self.level {
-            Level::Moving | Level::Repath => Unstick::default(),
+            Level::Moving | Level::Repath => Unstick { crouch: self.duck.is_some(), ..Unstick::default() },
             Level::Sidestep => Unstick {
                 // Left of `want` is (-y, x); back off a little too.
                 dir: Some([
