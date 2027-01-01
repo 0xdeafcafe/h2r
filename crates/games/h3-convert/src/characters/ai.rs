@@ -795,7 +795,9 @@ pub fn palette_units<R: Read + Seek>(map: &mut H3Map<R>) -> Result<BTreeSet<Stri
         next.extend(parent.into_iter().chain(major));
         let id = map.find_tag(&path, FourCc::new("char").unwrap()).ok_or_else(|| invalid(format!("no {path}.char")))?;
         let source = map.read_typed(id)?;
-        if let Some((_, unit)) = reference(map, &source.root, "unit", "bipd")? {
+        // A Scarab's is a giant: [`palette`] leaves it out and says so, and
+        // the rest of the mission's characters have theirs.
+        if let Ok(Some((_, unit))) = reference(map, &source.root, "unit", "bipd") {
             units.insert(unit.to_owned());
         }
     }

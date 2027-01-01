@@ -464,13 +464,63 @@ pub fn placed_actors<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Vec<Chara
     PLACED_ACTORS.into_iter().filter(|a| bodies.contains(a.biped())).collect()
 }
 
+/// The rest of the bodies the nine missions' characters wear, each over the
+/// Halo 2 unit most like it. What only Halo 3's has is not there: the Jump
+/// Pack Brute walks, and the pure forms keep the form they are placed in.
+const MORE_ACTORS: [Character<'static>; 11] = [
+    Character::Actor {
+        biped: r"objects\characters\sentinel_aggressor\sentinel_aggressor",
+        halo2_template: r"objects\characters\sentinel_aggressor\sentinel_aggressor",
+    },
+    Character::Actor {
+        biped: r"objects\characters\sentinel_constructor\sentinel_constructor",
+        halo2_template: r"objects\characters\sentinel_constructor\sentinel_constructor",
+    },
+    Character::Actor {
+        biped: r"objects\characters\brute\brute_jumppack",
+        halo2_template: r"objects\characters\brute\brute",
+    },
+    Character::Actor {
+        biped: r"objects\characters\odst\odst",
+        halo2_template: r"objects\characters\marine\marine",
+    },
+    Character::Actor {
+        biped: r"objects\characters\civilians\worker\worker",
+        halo2_template: r"objects\characters\marine\marine",
+    },
+    Character::Actor {
+        biped: r"objects\characters\marine\crewman\crewman",
+        halo2_template: r"objects\characters\marine\crewman\crewman",
+    },
+    Character::Actor {
+        biped: r"objects\characters\miranda\miranda",
+        halo2_template: r"objects\characters\miranda\miranda",
+    },
+    Character::Actor {
+        biped: r"objects\characters\truth\truth",
+        halo2_template: r"objects\characters\prophet\truth\prophet_truth",
+    },
+    Character::Actor {
+        biped: r"objects\characters\cortana\cortana",
+        halo2_template: r"objects\characters\cortana\cortana",
+    },
+    Character::Actor {
+        biped: r"objects\characters\flood_tank\flood_tank",
+        halo2_template: r"objects\characters\flood_juggernaut\flood_juggernaut",
+    },
+    Character::Actor {
+        biped: r"objects\characters\flood_ranged\flood_ranged",
+        halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+    },
+];
+
 /// The units among `bodies` (their tag paths) that an actor of any mission
 /// is converted over, each once.
 pub fn cast_actors<'a>(bodies: impl IntoIterator<Item = &'a str>) -> Vec<Character<'static>> {
     let mut bodies: std::collections::BTreeSet<String> = bodies.into_iter().map(str::to_ascii_lowercase).collect();
     let all = CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS).chain([JACKAL_ACTOR, HUNTER_ACTOR]).chain(TOWER_ACTORS)
         .chain(WORKERTOWN_ACTORS).chain(FLOODGATE_ACTORS).chain(SUMMIT_ACTORS).chain(CONTROL_ROOM_ACTORS)
-        .chain(PLACED_ACTORS);
+        .chain(PLACED_ACTORS).chain(MORE_ACTORS);
     all.filter(|a| bodies.remove(a.biped())).collect()
 }
 

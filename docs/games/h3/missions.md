@@ -56,6 +56,7 @@ A definition the compiler refuses is left empty and named in the losses. The res
 | A start's or fireteam's placement script | the start's, by the compiled script's index |
 | A squad placed as the level starts | a startup script places it |
 | A start whose character or vehicle did not convert | left out, and named |
+| A body Halo 2 has none of its own for | over the unit most like it (`characters::MORE_ACTORS`): ODSTs and workers are Marines, a Jump Pack Brute is a Brute who walks, the tank form is the Juggernaut |
 
 The import converts every character of the mission's palette with its parents and promotions (`characters::ai::palette`). One Halo 2 has no behaviour for takes its nearest parent's.
 
