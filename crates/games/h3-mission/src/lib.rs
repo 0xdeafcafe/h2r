@@ -11,6 +11,7 @@
 //! | [`tasks`] | the scripts that hand the tasks to squads |
 //! | [`zones`] | zone sets as Halo 2's structures |
 //! | [`vignettes`] | the scenes a script plays with the mission's actors |
+//! | [`films`] | the films: their cameras, actors, sounds and effects |
 //! | [`lines`] | what is said, by whom, and for how long |
 //! | [`names`] | the value a script holds for a thing of the level |
 //! | [`calls`] | what becomes of a builtin Halo 2 lacks |
@@ -36,6 +37,7 @@ pub mod calls;
 pub mod cast;
 pub mod compile;
 pub mod counts;
+pub mod films;
 pub mod ground;
 pub mod halo2;
 pub mod lines;
@@ -52,6 +54,7 @@ pub mod zones;
 
 use cast::Cast;
 use counts::Counts;
+use films::Films;
 use ground::{Points, Seats, Slot};
 use halo2::Halo2;
 use lines::Lines;
@@ -123,8 +126,9 @@ impl Report {
 
 /// Translates the mission into `scenario`, over whatever squads, zones and
 /// scripts it has. `written` are the tags the import wrote, the only ones a
-/// script or a squad can name, and `lines` the mission's dialogue. A failure
-/// leaves `scenario` as it was.
+/// script or a squad can name, `lines` the mission's dialogue and `films` its
+/// films. A failure leaves `scenario` as it was.
+#[allow(clippy::too_many_arguments)]
 pub fn write<R: Read + Seek>(
     scenario: &mut Converted,
     map: &H3Map<R>,
@@ -133,9 +137,10 @@ pub fn write<R: Read + Seek>(
     written: &BTreeSet<TagKey>,
     halo2: &Halo2,
     lines: Lines,
+    films: Films,
 ) -> Result<Report> {
     let (mut root, mut refs) = (scenario.root.clone(), scenario.refs.clone());
-    let (report, _) = translate(&mut root, &mut refs, map, mission, slots, written, halo2, lines)?;
+    let (report, _) = translate(&mut root, &mut refs, map, mission, slots, written, halo2, lines, films)?;
     scenario.root = root;
     scenario.refs = refs;
     Ok(report)
@@ -152,6 +157,7 @@ fn translate<R: Read + Seek>(
     written: &BTreeSet<TagKey>,
     halo2: &Halo2,
     lines: Lines,
+    films: Films,
 ) -> Result<(Report, hs::Scenario)> {
     let prefix = h1_store::key::Game::Halo3.prefix();
     let source = &mission.scenario.root;
@@ -168,12 +174,16 @@ fn translate<R: Read + Seek>(
     names.written = written.clone();
     names.prefix = prefix.to_owned();
     names.lines = lines;
+    names.films = films;
+    if !films::can_play(halo2) {
+        losses.add("films: none plays: Halo 2's scripts do not name all that a film is made of");
+    }
+    films::stage(root, refs, &program, &mut names, &mut losses);
 
-    let mut vignettes = true;
+    let mut left_out = LeftOut::Nothing;
     let (counts, zones, compiled) = loop {
         let mut translator = Translator::new(&program, halo2, &names, Zones::read(mission, slots, root));
-        translator.vignettes.on &= vignettes;
-        vignettes = translator.vignettes.on;
+        left_out.apply(&mut translator);
         let definitions = translator.translate();
         let Translator { counts, zones, .. } = translator;
 
@@ -186,12 +196,7 @@ fn translate<R: Read + Seek>(
                 losses.append(refused);
                 break (counts, zones, compiled);
             }
-            // The mission can be played without them.
-            Err(why) if vignettes => {
-                losses.add(format!("scripts: no vignette plays: {why}"));
-                vignettes = false;
-            }
-            Err(why) => return Err(why),
+            Err(why) => left_out = left_out.more(why, &mut losses)?,
         }
     };
     counts.lose(&mut losses);
@@ -244,4 +249,46 @@ fn seats_named(program: &Program) -> Vec<(String, u32)> {
             _ => None,
         })
         .collect()
+}
+
+/// What is left out of scripts that do not fit, the least missed first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum LeftOut {
+    Nothing,
+    /// The developers' own scripts, which only a console runs.
+    Spare,
+    Vignettes,
+    Films,
+}
+
+impl LeftOut {
+    fn apply(self, translator: &mut Translator<'_>) {
+        if self >= Self::Spare {
+            translator.spare = spare(translator.program, &translator.names.objectives);
+        }
+        translator.vignettes.on &= self < Self::Vignettes;
+        translator.films &= self < Self::Films;
+    }
+
+    /// The next to go, `why` the scripts do not compile with it. The mission
+    /// can be played without any of them.
+    fn more(self, why: Error, losses: &mut Losses) -> Result<Self> {
+        let (next, lost) = match self {
+            Self::Nothing => (Self::Spare, "the scripts nothing in the mission runs are left out"),
+            Self::Spare => (Self::Vignettes, "no vignette plays"),
+            Self::Vignettes => (Self::Films, "no film plays"),
+            Self::Films => return Err(why),
+        };
+        losses.add(format!("scripts: {lost}: {why}"));
+        Ok(next)
+    }
+}
+
+/// The scripts that nothing runs: no script that does calls them, and no
+/// objective asks for them.
+fn spare(program: &Program, objectives: &Objectives) -> BTreeSet<usize> {
+    let tasks = objectives.all.iter().flat_map(|o| &o.tasks);
+    let asked = tasks.flat_map(|t| [t.condition, t.entry, t.command, t.exhaustion]).flatten();
+    let run = campaign::played::run(program, asked);
+    (0..program.scripts.len()).filter(|i| !run.contains(i)).collect()
 }

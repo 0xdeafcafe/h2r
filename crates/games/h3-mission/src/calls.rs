@@ -9,6 +9,7 @@
 use h3_map::campaign::scripts::{Expr, Kind};
 use hs::casts::types;
 
+use crate::films;
 use crate::halo2::ty;
 use crate::lines;
 use crate::orders::Named;
@@ -28,6 +29,7 @@ pub const RENAMED: &[(&str, &str, &str)] = &[
     ("ai_migrate_infanty", "ai_migrate", "Halo 2 moves the vehicles' crews along"),
     ("ai_allegiance_break", "ai_allegiance_remove", "the same end to an alliance"),
     ("unit_set_emotion_by_name", "unit_set_emotional_state", "the same faces by name"),
+    ("cinematic_show_letterbox_immediate", "cinematic_show_letterbox", "the bars come in their own time"),
 ];
 
 /// The same call with fewer arguments: Halo 3's name, Halo 2's, how many of
@@ -49,8 +51,8 @@ pub const ANSWERED: &[(&str, f32, &str)] = &[
     ("campaign_is_finished_legendary", 0.0, "Halo 2's profile does not say"),
 ];
 
-/// What a film is made of. A script of these is not played
-/// ([`Translator`]): it ends at once and leaves the player as it found him.
+/// What a film is made of. A script of these whose film is not played
+/// ([`films::skipped`]) ends at once and leaves the player as it found him.
 pub use h3_map::campaign::played::{FILM, is_film};
 
 /// Calls left out, by the part of Halo 3 they speak to. Each is counted.
@@ -98,9 +100,18 @@ pub const DROPPED: &[(&str, &[&str])] = &[
             "object_set_always_active",
         ],
     ),
+    (
+        "what a film's own tags say here, or Halo 2's films do without",
+        &[
+            "cinematic_set", "cinematic_set_shot", "camera_set_cinematic", "cinematic_outro_start",
+            "cinematic_object_create_cinematic_anchor", "cinematic_scripting_clean_up",
+            "cinematic_lights_initialize_for_shot", "cinematic_lights_destroy",
+            "cinematic_clips_initialize_for_shot", "cinematic_clips_destroy",
+        ],
+    ),
     // Said everywhere else ([`lines::rewrite`]).
     (
-        "the lines of a film, which is not played",
+        "the lines of a film that is not played",
         &[
             "ai_play_line", "ai_play_line_at_player", "ai_play_line_on_object", "ai_play_line_on_point_set",
             "vs_play_line", "cs_play_line", "cs_play_sound", "vs_stop_sound",
@@ -150,6 +161,9 @@ pub fn rewrite<'a>(
     e: &'a Expr,
     frame: Option<&Frame<'a, '_>>,
 ) -> Option<Value> {
+    if let Some(played) = films::rewrite(t, name, e, frame) {
+        return Some(played);
+    }
     if let Some(said) = lines::rewrite(t, name, e, frame) {
         return Some(said);
     }

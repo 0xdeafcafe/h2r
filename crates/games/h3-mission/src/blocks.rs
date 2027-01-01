@@ -14,6 +14,8 @@ use crate::{Result, invalid};
 /// size of a row (`crates/formats/tag-defs-data/defs/scnr.txt`).
 pub mod at {
     pub const OBJECT_NAMES: (u32, usize) = (0x48, 0x24);
+    pub const SCENERY: (u32, usize) = (0x50, 0x5c);
+    pub const SCENERY_PALETTE: (u32, usize) = (0x58, 0x28);
     pub const VEHICLES: (u32, usize) = (0x78, 0x28);
     pub const WEAPONS: (u32, usize) = (0x98, 0x28);
     pub const VOLUMES: (u32, usize) = (0x108, 0x44);
