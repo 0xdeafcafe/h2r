@@ -616,7 +616,7 @@ impl Journey {
                     self.fail()
                 }
             }
-            Kind::Switch | Kind::Board if across(s.at, aim.at) <= PRESS => {
+            Kind::Switch | Kind::Board if across(s.at, aim.at) <= PRESS || (aim.kind == Kind::Switch && there) => {
                 if aim.kind == Kind::Board && s.riding.is_some() {
                     self.finish();
                     return (None, false, false);
@@ -733,7 +733,10 @@ impl Journey {
             if s.tick < tries.rests_until {
                 return;
             }
-            let (goal, way, short) = match reach.to(ground, at) {
+            // A panel on a wall or a door's frame is pressed from the ground
+            // beside it: the ground under it may be the far side's.
+            let stand = (kind == Kind::Switch).then(|| reach.beside(ground, at, PRESS)).flatten();
+            let (goal, way, short) = match stand.or_else(|| reach.to(ground, at)) {
                 Some((goal, way)) => (goal, way, false),
                 None if !reach.known() => (at, apart(s.at, at), false),
                 // Wheels and wings go straight for it.

@@ -22,6 +22,11 @@ pub trait Ground {
     fn ready(&self) -> bool;
     /// The cell a body at `p` stands on.
     fn on(&self, p: Vec3) -> Option<u32>;
+    /// The cells beside `p`, each with the place on it nearest `p`: for a
+    /// thing on a wall, the ground on each side of it.
+    fn beside(&self, p: Vec3) -> Vec<(u32, Vec3)> {
+        self.on(p).map(|cell| (cell, p)).into_iter().collect()
+    }
     /// The cell nearest `p`, wherever it is.
     fn near(&self, p: Vec3) -> Option<u32>;
     /// Adds the cells that can be walked to from `cell`.
@@ -111,6 +116,15 @@ impl Reach {
                 .filter(|&c| apart(ground.middle(c), at) <= OFF)
         })?;
         Some((at, *self.far.get(&cell)?))
+    }
+
+    /// Where to stand to reach a thing at `at` that is on a wall, and how
+    /// far that is: of the ground beside it no more than `within` off, the
+    /// shortest walk.
+    pub fn beside(&self, ground: &dyn Ground, at: Vec3, within: f32) -> Option<(Vec3, f32)> {
+        let near = ground.beside(at).into_iter().filter(|(_, stand)| crate::across(*stand, at) <= within);
+        let with_a_way = near.filter_map(|(cell, stand)| Some((stand, *self.far.get(&cell)?)));
+        with_a_way.min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// The one of `spots` to walk to, of those with a way: the nearest the

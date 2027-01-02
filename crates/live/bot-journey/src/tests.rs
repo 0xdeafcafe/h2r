@@ -9,6 +9,9 @@ const SIZE: f32 = 2.0;
 struct Grid {
     wide: usize,
     cells: Vec<u8>,
+    /// The x of a panel on a door's frame and the cell past the door that
+    /// the ground takes it to be over.
+    frame: Option<(f32, u32)>,
 }
 
 impl Grid {
@@ -18,7 +21,7 @@ impl Grid {
             .iter()
             .flat_map(|r| r.bytes().chain(std::iter::repeat(b' ')).take(wide))
             .collect();
-        Self { wide, cells }
+        Self { wide, cells, frame: None }
     }
 
     fn find(&self, c: u8) -> Vec3 {
@@ -32,12 +35,23 @@ impl Ground for Grid {
     }
 
     fn on(&self, p: Vec3) -> Option<u32> {
+        if let Some((_, far)) = self.frame.filter(|f| (f.0 - p[0]).abs() < 0.05 && p[2] > 0.1) {
+            return Some(far);
+        }
         let (x, y) = ((p[0] / SIZE).floor(), (p[1] / SIZE).floor());
         if x < 0.0 || y < 0.0 || x as usize >= self.wide || p[2] < -1.0 {
             return None;
         }
         let i = y as usize * self.wide + x as usize;
         (self.cells.get(i).copied().unwrap_or(b' ') != b' ').then_some(i as u32)
+    }
+
+    fn beside(&self, p: Vec3) -> Vec<(u32, Vec3)> {
+        let Some((frame, far)) = self.frame.filter(|f| (f.0 - p[0]).abs() < 0.05) else {
+            return self.on(p).map(|c| (c, p)).into_iter().collect();
+        };
+        let near = [frame - 0.3, p[1], 0.0];
+        self.on(near).map(|c| (c, near)).into_iter().chain([(far, self.middle(far))]).collect()
     }
 
     fn near(&self, p: Vec3) -> Option<u32> {
@@ -342,6 +356,25 @@ fn a_switch_is_pressed_and_the_door_it_opens_is_used() {
         "{:#?}",
         p.brain.report()
     );
+}
+
+/// The panel is on the door's frame, over ground on the far side: it stands
+/// on its own side of it to press.
+#[test]
+fn a_switch_over_the_far_side_of_its_door_is_pressed_from_this_side() {
+    let mut p = Play::new(&["S..D..E"], false);
+    p.door("door");
+    // It has learnt the door stays shut: nothing past it has a way.
+    p.brain.barred.insert("door".into());
+    let panel = [5.9, 1.0, 0.5];
+    p.s.switches.push(Thing { id: "panel".into(), at: panel });
+    p.grid.frame = Some((panel[0], 4));
+    let world = |s: &mut Sight, presses| {
+        if presses >= 30 {
+            s.doors[0].open = 1.0;
+        }
+    };
+    assert!(p.play(400, world, |p| p.at(b'E')), "{:#?}", p.brain.report());
 }
 
 #[test]

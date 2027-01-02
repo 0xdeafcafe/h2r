@@ -56,6 +56,11 @@ impl Ground for Mesh<'_> {
         self.0?.nav.poly_near(p)
     }
 
+    fn beside(&self, p: Vec3) -> Vec<(u32, Vec3)> {
+        use bots::nav::{SNAP, SNAP_DOWN, SNAP_UP};
+        self.0.map(|map| map.nav.around(p, SNAP, SNAP_UP, SNAP_DOWN)).unwrap_or_default()
+    }
+
     fn near(&self, p: Vec3) -> Option<u32> {
         self.0?.nav.nearest(p, 6.0, 4.0, 8.0).map(|(i, _)| i)
     }

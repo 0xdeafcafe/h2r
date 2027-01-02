@@ -735,8 +735,28 @@ impl NavMesh {
     /// to: `p` itself over the polygon, else its nearest point pulled
     /// [`CLEARANCE`] inside.
     pub fn nearest(&self, p: V3, reach: f32, up: f32, down: f32) -> Option<(u32, V3)> {
+        let mut best: Option<(f32, u32, V3)> = None;
+        self.each_near(p, reach, up, down, |score, i, q| {
+            if best.is_none_or(|(s, _, _)| score < s) {
+                best = Some((score, i, q));
+            }
+        });
+        best.map(|(_, i, q)| (i, q))
+    }
+
+    /// Every polygon [`Self::nearest`] weighs, each with its point to walk
+    /// to, the nearest first: the ground on both sides of a wall or a door.
+    pub fn around(&self, p: V3, reach: f32, up: f32, down: f32) -> Vec<(u32, V3)> {
+        let mut all = Vec::new();
+        self.each_near(p, reach, up, down, |score, i, q| all.push((score, i, q)));
+        all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        all.into_iter().map(|(_, i, q)| (i, q)).collect()
+    }
+
+    /// Calls `take` with the score, the polygon and its point for each
+    /// polygon within `reach` of `p` (XY) whose floor is in `up` and `down`.
+    fn each_near(&self, p: V3, reach: f32, up: f32, down: f32, mut take: impl FnMut(f32, u32, V3)) {
         crate::visits::Visits::query(self.polys.len(), |seen| {
-            let mut best: Option<(f32, u32, V3)> = None;
             for x in cell(p[0] - reach)..=cell(p[0] + reach) {
                 for y in cell(p[1] - reach)..=cell(p[1] + reach) {
                     for &i in self.grid.get(&(x, y)).into_iter().flatten() {
@@ -769,14 +789,10 @@ impl NavMesh {
                         if dz > up || -dz > down {
                             continue;
                         }
-                        let score = dxy + 0.5 * dz.abs();
-                        if best.is_none_or(|(s, _, _)| score < s) {
-                            best = Some((score, i, [q[0], q[1], z]));
-                        }
+                        take(dxy + 0.5 * dz.abs(), i, [q[0], q[1], z]);
                     }
                 }
             }
-            best.map(|(_, i, q)| (i, q))
         })
     }
 
