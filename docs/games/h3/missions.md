@@ -62,6 +62,8 @@ A definition the compiler refuses is left empty and named in the losses. The res
 
 The import converts every character of the mission's palette with its parents and promotions (`characters::ai::palette`). One Halo 2 has no behaviour for takes its nearest parent's.
 
+A mission's door that opens by itself (a machine of type door whose placement does not say otherwise) and has no position group gets one of its own (`campaign_objects::write`). Halo 2's door update (`0x00115571`) opens a door for a unit in its radius by setting that group, and does nothing for a door with none.
+
 ## Places
 
 | Block | Rule |

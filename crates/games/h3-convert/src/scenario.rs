@@ -340,6 +340,9 @@ pub struct Source {
     /// The scenario's `object_names`, which an attached trigger volume
     /// indexes.
     pub object_names: Vec<ObjectName>,
+    /// The paths of the placed machines' tags that are doors
+    /// ([`door_tags`]).
+    pub door_tags: BTreeSet<String>,
     /// The `editor_folders` a mission's scripts make or remove whole.
     pub scripted_folders: BTreeSet<usize>,
 }
@@ -570,6 +573,23 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("effect_scenery", "effect_scenery_palette", "effect_scenery"),
     ("crates", "crates_palette", "crate"),
 ];
+
+/// The paths of the machine tags `src` places that are doors:
+/// `machine_type` (`mach.txt` +0x190) 0.
+pub fn door_tags<R: Read + Seek>(map: &mut H3Map<R>, src: &Source) -> BTreeSet<String> {
+    const MACHINE_TYPE: usize = 0x190;
+    let group = h3_map::FourCc::new("mach").expect("a group");
+    let placed = src.placements.iter().filter_map(|p| p.object.as_ref()).filter(|o| o.group == "mach");
+    let paths: BTreeSet<&str> = placed.map(|o| o.path.as_str()).collect();
+    let mut doors = BTreeSet::new();
+    for path in paths {
+        let bytes = map.find_tag(path, group).and_then(|id| map.read_tag(id).ok());
+        if bytes.is_some_and(|b| b.get(MACHINE_TYPE..MACHINE_TYPE + 2) == Some(&[0, 0])) {
+            doors.insert(path.to_owned());
+        }
+    }
+    doors
+}
 
 /// The tag of each row of the scenario's vehicle palette.
 pub fn vehicle_palette<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct) -> Vec<Option<Object>> {

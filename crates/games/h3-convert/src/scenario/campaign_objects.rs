@@ -203,6 +203,10 @@ fn follow(b: &mut Block, ty: u8, named: bool, home: u16, within: u16) -> Vec<u16
     (0..16).filter(|&i| within >> i & 1 != 0 && i != home).collect()
 }
 
+/// The most device groups a converted mission has, with the ones its doors
+/// are given.
+const MOST_GROUPS: usize = 256;
+
 /// The object names kept free for the people and things of films, which are
 /// named after the level's own.
 const FILM_NAMES: usize = 256;
@@ -244,6 +248,7 @@ pub(super) fn write<R: Read + Seek>(
         })
     } else { None };
     sky_children::validate_bound(src)?;
+    let mut groups = src.device_groups.clone();
     let rides = squad_starts::rides(s);
     for (unique, p) in src.placements.iter().enumerate() {
         if sky_children::bound(src, p) {
@@ -325,10 +330,29 @@ pub(super) fn write<R: Read + Seek>(
             (object_placement(p, slot, unique as u32, l.ty, l.stride), Vec::new())
         };
         if matches!(l.ty, object_type::MACHINE | object_type::CONTROL) {
+            // Halo 2 opens a door for who comes near by setting its position
+            // group, so a door that opens by itself needs one of its own.
+            let mut own = None;
+            if l.ty == object_type::MACHINE && p.groups[1] < 0 && p.own_flags & 1 == 0 {
+                let door = object.group == "mach" && src.door_tags.contains(&object.path);
+                if door && groups.len() < MOST_GROUPS {
+                    let open = p.device_flags & 1 != 0;
+                    groups.push(DeviceGroup {
+                        name: format!("door_{}", groups.len()),
+                        initial_value: if open { 1.0 } else { 0.0 },
+                        flags: 0,
+                    });
+                    let mut with = p.clone();
+                    with.groups[1] = (groups.len() - 1) as i16;
+                    own = Some(with);
+                } else if door {
+                    losses.push("a door that opens by itself has no position group left: it stays shut".into());
+                }
+            }
             losses.extend(device_fields(
                 &mut b,
-                p,
-                src.device_groups.len(),
+                own.as_ref().unwrap_or(p),
+                groups.len(),
                 l.ty == object_type::CONTROL,
             ));
         }
@@ -439,9 +463,9 @@ pub(super) fn write<R: Read + Seek>(
         root,
         DEVICE_GROUPS,
         DEVICE_GROUP,
-        device_group_blocks(&src.device_groups),
+        device_group_blocks(&groups),
     );
-    report.device_groups = src.device_groups.len();
+    report.device_groups = groups.len();
     let mut skies = Vec::new();
     for (i, slot) in sky_children::palette(s, mask)?.into_iter().enumerate() {
         if slot.is_none() {

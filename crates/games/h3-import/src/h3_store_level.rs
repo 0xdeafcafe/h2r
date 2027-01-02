@@ -902,6 +902,9 @@ fn convert_and_enter<R: Read + Seek>(
         src.placements.extend(scenario::squad_starts::ride_placements(&scnr.root, &vehicles));
     }
     step.unmapped.extend(environment_objects(set, &mut src, &scenario::placed_ids(&scnr.root)));
+    if inputs.campaign.is_some() {
+        src.door_tags = scenario::door_tags(&mut set.main, &src);
+    }
     let mut env_losses = Vec::new();
 
     let (content, bsps) = if let Some(campaign) = inputs.campaign {

@@ -97,7 +97,8 @@ pub const STRUCTURE: u32 = 266;
 /// and an empty vehicle of one is there.
 /// A material name cut short is the one it begins, and a small machine is
 /// whole with two solid parts.
-pub const LEVEL: u32 = 296;
+/// A mission's door that opens by itself has a position group to open by.
+pub const LEVEL: u32 = 297;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A
