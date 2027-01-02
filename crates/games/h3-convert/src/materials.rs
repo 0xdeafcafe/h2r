@@ -122,9 +122,18 @@ pub fn index(name: &str, globals: &[String]) -> Option<i16> {
     if let Some(i) = globals.iter().rposition(|g| g == n) {
         return i16::try_from(i).ok();
     }
-    let to = TABLE.iter().find(|(from, _)| from.eq_ignore_ascii_case(n)).map(|(_, to)| *to)?;
-    globals.iter().position(|g| g == to).and_then(|i| i16::try_from(i).ok())
+    if let Some(to) = TABLE.iter().find(|(from, _)| from.eq_ignore_ascii_case(n)).map(|(_, to)| *to) {
+        return globals.iter().position(|g| g == to).and_then(|i| i16::try_from(i).ok());
+    }
+    // A name cut short is the only one it begins: the ODST's says
+    // `soft_organic_flesh_hum`.
+    let mut begun = globals.iter().enumerate().filter(|(_, g)| n.len() >= CUT_NAME && g.starts_with(n));
+    let (i, first) = begun.next()?;
+    begun.all(|(_, g)| g == first).then_some(i).and_then(|i| i16::try_from(i).ok())
 }
+
+/// The fewest characters a cut name is known by.
+const CUT_NAME: usize = 12;
 
 /// The element ([`index`]) of every name in `names`, in order. Names with
 /// none are one error naming each.

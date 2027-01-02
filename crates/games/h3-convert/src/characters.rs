@@ -747,6 +747,10 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
     character_physics(c, h1, false)
 }
 
+/// The most nodes of a body that is whole with one or two solid parts: the
+/// Constructor has five nodes and two. A humanoid has over fifty.
+const SMALL_MACHINE_NODES: usize = 8;
+
 // A floating Monitor has a single rigid shell. Keep the articulated
 // minimum for humanoids so a partially decoded model is still rejected.
 fn character_physics(c: &Collision, h1: &h1m::Model, shell: bool) -> Result<(Block, String)> {
@@ -769,7 +773,7 @@ fn character_physics(c: &Collision, h1: &h1m::Model, shell: bool) -> Result<(Blo
         if by_node.len() != 1 {
             return Err(invalid(format!("expected one rigid shell, got {} solid nodes", by_node.len())));
         }
-    } else if by_node.len() < 3 {
+    } else if by_node.is_empty() || (by_node.len() < 3 && h1.nodes.len() > SMALL_MACHINE_NODES) {
         return Err(invalid(format!("{} collision nodes with solid cells: too few for a ragdoll", by_node.len())));
     }
     let total: usize = by_node.values().map(Vec::len).sum();

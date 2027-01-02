@@ -9,6 +9,8 @@ use h3_map::campaign::scripts::cortana::rescue::{Rescue, escape, read as read_re
 use h3_map::campaign::scripts::{Program, cortana::*};
 use std::io::{Read, Seek};
 
+const NAME_ROW: usize = map::scenario_layout::OBJECT_NAME_STRIDE as usize;
+
 mod rescue;
 
 pub(super) fn write<R: Read + Seek>(
@@ -33,6 +35,10 @@ pub(super) fn write<R: Read + Seek>(
         if steps.len() == 6 {
             rescue.escape = Some(escape::read(map, mission, &program)?);
         }
+        // The names the conversion added stand after the source's, and the
+        // reactor's own come after those.
+        let names = super::opening_threads::table(root, map::scenario_layout::OBJECT_NAMES, NAME_ROW)?.len() / NAME_ROW;
+        rescue.reactor.names = rescue.reactor.names.max(names);
         rescue::bind(root, refs, &rescue)?;
         Some(rescue)
     } else {

@@ -95,7 +95,9 @@ pub const STRUCTURE: u32 = 266;
 /// An effect a script sets off is imported, and a script's folder takes the
 /// things in it that have no name. A squad stands on what it is placed on,
 /// and an empty vehicle of one is there.
-pub const LEVEL: u32 = 295;
+/// A material name cut short is the one it begins, and a small machine is
+/// whole with two solid parts.
+pub const LEVEL: u32 = 296;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A
