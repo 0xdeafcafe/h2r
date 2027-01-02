@@ -286,6 +286,18 @@ fn a_loop_is_walked_round_and_then_said_to_lead_nowhere() {
 }
 
 #[test]
+fn an_aim_it_gets_no_nearer_to_ends_even_while_it_fires() {
+    let mut p = Play::new(&["S.....E"], false);
+    p.s.firing = true;
+    // It fires and never moves: four times the usual wait, and the aim ends.
+    for _ in 0..70 * SECOND {
+        p.s.tick += 1;
+        p.brain.step(&p.s, &p.grid);
+    }
+    assert!(p.did(Kind::Explore, Outcome::Failed));
+}
+
+#[test]
 fn it_turns_back_from_a_dead_end() {
     let mut p = Play::new(&["  S...", "  .   ", "  .   ", "  ....E"], false);
     assert!(p.play(200, |_, _| {}, |p| p.at(b'E')));

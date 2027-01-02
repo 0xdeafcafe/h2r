@@ -30,6 +30,8 @@ const NEARER: f32 = 0.5;
 /// Ticks without getting nearer before it plans the way afresh. As many
 /// again, and it gives the aim a rest.
 const REPLAN: u32 = 8 * SECOND;
+/// While it fires, only one tick in this many counts as not getting nearer.
+const FIGHTING: u32 = 4;
 /// How long an aim that failed rests, for each time it has.
 const REST: u32 = 30 * SECOND;
 /// How long it stands by a shut door, or a script, before it looks elsewhere.
@@ -599,7 +601,9 @@ impl Journey {
             aim.best = d;
             aim.still = 0;
             aim.replanned = false;
-        } else if !s.firing {
+        } else if !s.firing || s.tick.is_multiple_of(FIGHTING) {
+            // A fight on the way is no standstill, but an aim that a fight
+            // never lets it nearer to ends too, this many times later.
             aim.still += 1;
         }
         let stopped = aim.still >= 2 * REPLAN;
