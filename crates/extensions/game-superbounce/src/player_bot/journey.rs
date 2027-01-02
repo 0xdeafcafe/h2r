@@ -253,6 +253,14 @@ impl Play {
         (order, act)
     }
 
+    /// Looks at the switch it presses: the game gives the press to the
+    /// thing in view.
+    pub(super) fn face(&mut self, v: &View, to: Vec3, pad: &mut input::gamepad::Gamepad) {
+        if let (Some(p), Some(aim)) = (&v.position, v.aim) {
+            self.hands.look(p.origin, aim, to, pad);
+        }
+    }
+
     /// Does what a script asks of the controls, over what the brain holds.
     pub(super) fn hands(&mut self, v: &View, m: &dyn GuestMemory, pad: &mut input::gamepad::Gamepad) {
         let (Some(p), Some(aim)) = (&v.position, v.aim) else { return };

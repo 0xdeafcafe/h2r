@@ -44,6 +44,10 @@ const SEEN: f32 = 4.0;
 const REACHED: f32 = 1.5;
 /// And this far above or below it.
 const LEVEL: f32 = 2.5;
+/// What a switch is worth: more than ground it has not seen, which is 55,
+/// and less than a place a script waits at. A door with a panel stays shut
+/// until the panel is pressed, however much of the level is walked first.
+const SWITCH: f32 = 75.0;
 /// A press works this near a switch or a vehicle.
 const PRESS: f32 = 1.6;
 /// Ticks the button is held for a press.
@@ -186,6 +190,8 @@ pub struct Do {
     pub replan: bool,
     /// Hold the action button.
     pub press: bool,
+    /// Look here: the game takes a press for the thing looked at.
+    pub look: Option<Vec3>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -402,6 +408,7 @@ impl Journey {
                 goal,
                 replan,
                 press,
+                look: self.pressed_thing(press),
             };
         }
         if s.tick >= self.think_at {
@@ -415,7 +422,13 @@ impl Journey {
             goal: self.aim.as_ref().map(|a| a.lead.unwrap_or(a.goal)),
             replan: false,
             press,
+            look: self.pressed_thing(press),
         }
+    }
+
+    /// The switch a press is for.
+    fn pressed_thing(&self, press: bool) -> Option<Vec3> {
+        self.aim.as_ref().filter(|aim| press && aim.kind == Kind::Switch).map(|aim| aim.at)
     }
 
     /// The ground is another's now: that of `structure`. What it was after
@@ -777,7 +790,7 @@ impl Journey {
             }
         }
         for t in &s.switches {
-            offer(Kind::Switch, &t.id, t.at, 60.0, false);
+            offer(Kind::Switch, &t.id, t.at, SWITCH, false);
         }
         if let Some((cell, at)) = reach.unseen(ground, &self.seen) {
             offer(Kind::Explore, &format!("ground {cell}"), at, 55.0, false);

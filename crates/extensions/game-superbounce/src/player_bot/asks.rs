@@ -161,15 +161,23 @@ impl Hands {
             Ask::Press(Press::Button(b)) => pad.buttons = pad.buttons | b,
             Ask::At(name) => {
                 let Some(to) = find(&name) else { return };
-                let [x, y] = off_by([at[0], at[1], at[2] + EYE], aim, to);
-                if self.off.is_some_and(|was| y.abs() > was + 0.01) {
-                    self.down = !self.down;
-                }
-                self.off = Some(y.abs());
-                pad.thumb_rx = pull(-x);
-                pad.thumb_ry = pull(if self.down { -y } else { y });
+                self.look(at, aim, to, pad);
             }
         }
+    }
+}
+
+impl Hands {
+    /// Turns the view towards `to`. Which way the stick tilts it up is
+    /// found by trying.
+    pub(super) fn look(&mut self, at: Vec3, aim: Vec3, to: Vec3, pad: &mut Gamepad) {
+        let [x, y] = off_by([at[0], at[1], at[2] + EYE], aim, to);
+        if self.off.is_some_and(|was| y.abs() > was + 0.01) {
+            self.down = !self.down;
+        }
+        self.off = Some(y.abs());
+        pad.thumb_rx = pull(-x);
+        pad.thumb_ry = pull(if self.down { -y } else { y });
     }
 }
 

@@ -406,6 +406,7 @@ impl Seat {
             }
         }
         let mut press = false;
+        let mut look = None;
         let mut hands = None;
         if v.campaign
             && let Some(play) = &mut self.journey
@@ -429,6 +430,7 @@ impl Seat {
                 source.replan();
             }
             press = act.press;
+            look = act.look;
             hands = Some(play);
             if CINEMATIC.load(Ordering::Relaxed) {
                 // A button skips a film: it watches with its hands off.
@@ -448,6 +450,9 @@ impl Seat {
             self.pad.analog[input::gamepad::AnalogButton::X as usize] = u8::MAX;
         }
         if let Some(play) = hands {
+            if let Some(to) = look {
+                play.face(v, to, &mut self.pad);
+            }
             play.hands(v, m, &mut self.pad);
         }
         self.driving = true;
