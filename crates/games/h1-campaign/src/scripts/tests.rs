@@ -623,8 +623,9 @@ fn install_writes_the_halo2_scenario_fields() {
     let map::build::FixupKind::Block { count, child } = &scnr.fixups[0].kind else {
         panic!()
     };
-    assert_eq!(*count as usize, out.nodes.len());
-    assert_eq!(child.bytes.len(), out.nodes.len() * hs::Node::SIZE);
+    let with_spare = out.nodes.len() + super::compile::SPARE_NODES;
+    assert_eq!(*count as usize, with_spare);
+    assert_eq!(child.bytes.len(), with_spare * hs::Node::SIZE);
     let map::build::FixupKind::Block { count, child } = &scnr.fixups[4].kind else {
         panic!()
     };

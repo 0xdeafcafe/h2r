@@ -211,7 +211,7 @@ pub struct Unresolved {
 const NODE_SIZE: u32 = 20;
 const NODE_DATA: u32 = 16;
 /// Free nodes written after a mission's own.
-const SPARE_NODES: usize = 64;
+pub(super) const SPARE_NODES: usize = 64;
 
 /// Halo 2 script tables, ready to install.
 #[derive(Debug, Clone, Default)]
