@@ -67,6 +67,10 @@ pub fn check(scripts: &Scenario, halo2: &Halo2, losses: &mut Losses) -> Result<(
     Ok(())
 }
 
+/// Free nodes after a mission's own, so that a person or a tool can run a
+/// line of script in a level whose scripts fill the table.
+const SPARE_NODES: usize = 64;
+
 /// Writes the tables over the scenario's own. A string ID and a tag are
 /// known only when a map is built, so the words that hold them are
 /// references.
@@ -75,7 +79,9 @@ pub fn install(root: &mut Block, refs: &mut Refs, scripts: &Scenario, names: &Na
     /// The type of a call's own name.
     const HEAD: u16 = 2;
     let tags = names.tag_ids(refs);
-    let [nodes, strings, definitions, globals, _] = scripts.table_bytes();
+    let [mut nodes, strings, definitions, globals, _] = scripts.table_bytes();
+    let spare = SPARE_NODES.min(hs::MAX_NODES.saturating_sub(scripts.nodes().len()));
+    nodes.2.resize(nodes.2.len() + spare * hs::Node::SIZE, 0);
     let mut block = Block::new(nodes.2);
     for (slot, node) in scripts.nodes().iter().enumerate() {
         if !node.live() || !node.atom() || node.global() || node.value_type() == HEAD {
@@ -97,7 +103,7 @@ pub fn install(root: &mut Block, refs: &mut Refs, scripts: &Scenario, names: &Na
     });
     root.data(at::STRINGS, Block::new(strings.2));
     let count = |bytes: &[u8], size: usize| (bytes.len() / size) as u32;
-    root.block(at::NODES, scripts.nodes().len() as u32, block);
+    root.block(at::NODES, (scripts.nodes().len() + spare) as u32, block);
     root.block(at::SCRIPTS, count(&definitions.2, hs::Script::SIZE), Block::new(definitions.2));
     if !globals.2.is_empty() {
         root.block(at::GLOBALS, count(&globals.2, hs::Global::SIZE), Block::new(globals.2));
