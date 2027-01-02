@@ -210,6 +210,8 @@ pub struct Unresolved {
 /// An encoded syntax node's size, and its data word's offset in it.
 const NODE_SIZE: u32 = 20;
 const NODE_DATA: u32 = 16;
+/// Free nodes written after a mission's own.
+const SPARE_NODES: usize = 64;
 
 /// Halo 2 script tables, ready to install.
 #[derive(Debug, Clone, Default)]
@@ -1511,12 +1513,16 @@ impl Compiled {
             })?;
             refs.push(target);
         }
-        let nodes: Vec<u8> = self.nodes.iter().flat_map(|n| n.encode()).collect();
+        let mut nodes: Vec<u8> = self.nodes.iter().flat_map(|n| n.encode()).collect();
+        // Free nodes after the mission's own, so a line of script can be run
+        // in a level whose scripts fill the table.
+        let spare = SPARE_NODES.min(hs::MAX_NODES.saturating_sub(self.nodes.len()));
+        nodes.resize(nodes.len() + spare * NODE_SIZE as usize, 0);
         let mut nodes = Block::new(nodes);
         for (slot, text) in &self.string_ids {
             nodes.string_id(u32::from(*slot) * NODE_SIZE + NODE_DATA, text);
         }
-        scnr.block(field::NODES, self.nodes.len() as u32, nodes);
+        scnr.block(field::NODES, (self.nodes.len() + spare) as u32, nodes);
         scnr.data(field::STRINGS, Block::new(self.strings.clone()));
         scnr.block(
             field::SCRIPTS,
